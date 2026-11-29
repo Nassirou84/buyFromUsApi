@@ -36,6 +36,8 @@ final class RatingController extends AbstractController
     private const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
     private const DEFAULT_ITEMS_PER_PAGE = 10;
     private const MAX_ITEMS_PER_PAGE = 50;
+    private const DEFAULT_RECENT_LIMIT = 10;
+    private const MAX_RECENT_LIMIT = 20;
 
     #[Route('/rating', name: 'app_rating')]
     public function index(): Response
@@ -147,6 +149,25 @@ final class RatingController extends AbstractController
         }
 
         return $this->json($result);
+    }
+
+    /**
+     * GET /api/ratings/recent?limit= (default 10, max 20).
+     *
+     * Latest positive reviews for the home page: live, 3 stars or more, with a written
+     * review, newest first. Each one carries its product (uid, slug, title,
+     * coverImage) so the card can link to /products/{slug}. Reviewer shown as
+     * "First L.". Cached server side, cleared when a rating is moderated.
+     *
+     * Access: public.
+     */
+    // priority: matched before API Platform's GET /api/ratings/{id}.
+    #[Route('/api/ratings/recent', name: 'app_ratings_recent', methods: ['GET'], priority: 1)]
+    public function recent(Request $request, RatingService $ratingService): JsonResponse
+    {
+        $limit = min(self::MAX_RECENT_LIMIT, max(1, (int) $request->query->get('limit', self::DEFAULT_RECENT_LIMIT)));
+
+        return $this->json(['items' => $ratingService->getRecentPositiveRatings($limit)]);
     }
 
     /**

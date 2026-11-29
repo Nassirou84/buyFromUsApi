@@ -26,6 +26,11 @@ use const DATE_ATOM;
 
 class RatingService
 {
+    /** "Positive" for the home page: 3 stars or more. */
+    public const POSITIVE_MIN_RATE = 4;
+
+    private const RECENT_RATINGS_TAG = 'recent_ratings';
+
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly OrderRepository $orderRepository,
@@ -69,11 +74,13 @@ class RatingService
         if (!$this->hasPurchased($order, $product)) {
             throw new DomainException('product_not_purchased');
         }
-        if (null !== $this->ratingRepository->findOneBy([
-            'ratedBy' => $user,
-            'product' => $product,
-            'currentOrder' => $order,
-        ])) {
+        if (
+            null !== $this->ratingRepository->findOneBy([
+                'ratedBy' => $user,
+                'product' => $product,
+                'currentOrder' => $order,
+            ])
+        ) {
             throw new DomainException('already_rated');
         }
 
@@ -129,7 +136,7 @@ class RatingService
             // After the commit, so a concurrent read can't re-cache the old page set.
             $productUid = $rating->getProduct()?->getUid();
             if (null !== $productUid) {
-                $this->productRatingsCache->invalidateTags([self::productRatingsTag($productUid)]);
+                $this->productRatingsCache->invalidateTags([self::productRatingsTag($productUid), self::RECENT_RATINGS_TAG]);
             }
         }
 
@@ -200,6 +207,56 @@ class RatingService
                 'total' => $total,
                 'totalPages' => (int) ceil($total / $itemsPerPage),
             ];
+        });
+    }
+
+    /**
+     * Latest positive reviews for the home page: live, POSITIVE_MIN_RATE stars or
+     * more, with a written review, newest first, each with the product to link to.
+     *
+     * Cached per limit and cleared by setLive() whenever any rating goes live or
+     * offline. Product title/slug/photo changes show within the pool TTL (1 h).
+     *
+     * @return list<array{
+     *     uid: ?string,
+     *     rate: ?int,
+     *     content: ?string,
+     *     tags: list<string>,
+     *     images: list<string>,
+     *     createdAt: ?string,
+     *     author: ?string,
+     *     product: array{uid: ?string, slug: ?string, title: ?string, coverImage: ?string},
+     * }>
+     */
+    public function getRecentPositiveRatings(int $limit): array
+    {
+        return $this->productRatingsCache->get('recent_positive_ratings_' . $limit, function (ItemInterface $item) use ($limit): array {
+            $item->tag(self::RECENT_RATINGS_TAG);
+
+            $reviews = [];
+
+            $recentPositiveRates = $this->ratingRepository->findRecentPositiveRates(self::POSITIVE_MIN_RATE, $limit);
+
+            foreach ($recentPositiveRates as $rating) {
+                $product = $rating->getProduct();
+                $reviews[] = [
+                    'uid' => $rating->getUid(),
+                    'rate' => $rating->getRate(),
+                    'content' => $rating->getContent(),
+                    'tags' => $rating->getTags() ?? [],
+                    'images' => $rating->getImages() ?? [],
+                    'createdAt' => $rating->getCreatedAt()?->format(DATE_ATOM),
+                    'author' => self::publicAuthorName($rating->getRatedBy()),
+                    'product' => [
+                        'uid' => $product?->getUid(),
+                        'slug' => $product?->getSlug(),
+                        'title' => $product?->getTitle(),
+                        'coverImage' => $product?->getCoverImage(),
+                    ],
+                ];
+            }
+
+            return $reviews;
         });
     }
 

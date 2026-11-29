@@ -273,6 +273,15 @@ final class AuthorizationRegressionTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
+    public function testRecentRatingsArePublic(): void
+    {
+        // Home page reviews: anonymous read, empty list rather than 401.
+        $this->client->request('GET', '/api/ratings/recent');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(['items' => []], json_decode((string) $this->client->getResponse()->getContent(), true));
+    }
+
     public function testAddressLookupIsPublicAndValidatesInput(): void
     {
         // Public (guest checkout): anonymous callers get validation errors, not a 401.

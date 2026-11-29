@@ -56,7 +56,8 @@ final class ProductRatingsCacheTest extends WebTestCase
             ->setIsAvailable(true)
             ->setProductCondition('new')
             ->setCategory($category)
-            ->setUid('P-RATED');
+            ->setUid('P-RATED')
+            ->setSlug('rated-product');
         $this->em->persist($this->product);
 
         $basket = (new Basket())->setUid('B-RATED');
@@ -105,6 +106,45 @@ final class ProductRatingsCacheTest extends WebTestCase
         self::assertSame('R-2', $afterOffline['items'][0]['uid']);
     }
 
+    public function testRecentPositiveRatingsForTheHomePage(): void
+    {
+        $this->rating('R-OLD', true, 5, 'Great', '-2 days');
+        $this->rating('R-NEW', true, 4, 'Good', '-1 hour');
+        $this->rating('R-THREE', true, 3, 'Correct', '-1 day');
+        $this->rating('R-LOW', true, 2, 'Bof');
+        $this->rating('R-SILENT', true, 5, null);
+        $this->rating('R-BLANK', true, 5, '');
+        $pending = $this->rating('R-PENDING', false, 5, 'Not moderated yet', '-1 minute');
+
+        $recent = $this->ratingService->getRecentPositiveRatings(10);
+
+        // Live, 3+ stars, with text, newest first.
+        self::assertSame(['R-NEW', 'R-THREE', 'R-OLD'], array_column($recent, 'uid'));
+        self::assertSame('Jane D.', $recent[0]['author']);
+        self::assertSame(
+            ['uid' => 'P-RATED', 'slug' => 'rated-product', 'title' => 'Product', 'coverImage' => null],
+            $recent[0]['product'],
+        );
+        self::assertArrayNotHasKey('isLive', $recent[0]);
+
+        self::assertSame(['R-NEW'], array_column($this->ratingService->getRecentPositiveRatings(1), 'uid'));
+
+        // Cached until a rating is moderated, then refreshed.
+        self::assertSame($recent, $this->ratingService->getRecentPositiveRatings(10));
+        $this->ratingService->setLive($pending->getUid(), true);
+        self::assertSame(['R-PENDING', 'R-NEW', 'R-THREE', 'R-OLD'], array_column($this->ratingService->getRecentPositiveRatings(10), 'uid'));
+    }
+
+    public function testRecentRatingsEndpointCapsTheLimit(): void
+    {
+        self::ensureKernelShutdown();
+        $client = static::createClient();
+        $client->request('GET', '/api/ratings/recent', ['limit' => 500]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(['items' => []], json_decode((string) $client->getResponse()->getContent(), true));
+    }
+
     public function testUnknownProductIsNotFoundAndNotCached(): void
     {
         try {
@@ -120,16 +160,17 @@ final class ProductRatingsCacheTest extends WebTestCase
         self::assertSame(0, $this->ratingService->getPublicRatingsPage('P-LATER', 1, 10)['total']);
     }
 
-    private function rating(string $uid, bool $isLive): Rating
+    private function rating(string $uid, bool $isLive, int $rate = 4, ?string $content = null, string $createdAt = 'now'): Rating
     {
         $rating = (new Rating())
             ->setUid($uid)
             ->setRatedBy($this->user)
             ->setProduct($this->product)
             ->setCurrentOrder($this->order)
-            ->setRate(4)
+            ->setRate($rate)
+            ->setContent($content)
             ->setIsLive($isLive)
-            ->setCreatedAt(new DateTime());
+            ->setCreatedAt(new DateTime($createdAt));
         $this->em->persist($rating);
         $this->em->flush();
 

@@ -60,6 +60,23 @@ class RatingRepository extends ServiceEntityRepository
         return ['sum' => (int) $row['rateSum'], 'count' => (int) $row['rateCount']];
     }
 
+    public function findRecentPositiveRates(
+        int $minRate,
+        int $limit
+    ): array {
+        return $this->createQueryBuilder('r')
+            ->addSelect('p', 'u')
+            ->andWhere('r.isLive = 1')
+            ->andWhere('r.rate >= :minRate')
+            ->setParameter('minRate', $minRate)
+            ->innerJoin('r.product', 'p')
+            ->leftJoin('r.ratedBy', 'u')
+            ->orderBy('r.createdAt', 'DESC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
     public function countLiveByProduct(Product $product): int
     {
         return (int) $this->createQueryBuilder('r')
@@ -71,7 +88,7 @@ class RatingRepository extends ServiceEntityRepository
             ->getSingleScalarResult();
     }
 
-//    /**
+    //    /**
 //     * @return Rating[] Returns an array of Rating objects
 //     */
 //    public function findByExampleField($value): array
@@ -86,7 +103,7 @@ class RatingRepository extends ServiceEntityRepository
 //        ;
 //    }
 
-//    public function findOneBySomeField($value): ?Rating
+    //    public function findOneBySomeField($value): ?Rating
 //    {
 //        return $this->createQueryBuilder('r')
 //            ->andWhere('r.exampleField = :val')

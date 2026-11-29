@@ -13,7 +13,6 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
-use Symfony\Component\HttpFoundation\Cookie;
 
 #[Route('api/guest', name: 'app_guest_action')]
 final class GuestActionController extends AbstractController
@@ -29,7 +28,7 @@ final class GuestActionController extends AbstractController
             return new JsonResponse(null, Response::HTTP_NO_CONTENT);
         }
 
-        $basket = $guestBasketService->findBasket($request->cookies->get('guest_basket_uid'));
+        $basket = $guestBasketService->findBasket($request->cookies->get(GuestBasketService::COOKIE_NAME));
         if (null === $basket) {
             // Only creating a basket row is throttled here (a browser keeps its cookie
             // after the first one); every call is also capped by RouteRateLimitListener.
@@ -40,22 +39,11 @@ final class GuestActionController extends AbstractController
             $basket = $guestBasketService->createBasket();
         }
 
-        $cookie = $this->createGuestBasketCookie($basket->getUid());
+        $cookie = $guestBasketService->createCookie($basket->getUid());
 
         $response = new JsonResponse($basketService->normalizeWithTotal($basket));
 
         $response->headers->setCookie($cookie);
         return $response;
-    }
-
-    private function createGuestBasketCookie(string $basketUid): Cookie
-    {
-        return Cookie::create('guest_basket_uid')
-            ->withValue($basketUid)
-            ->withExpires(new \DateTimeImmutable('+30 days'))
-            ->withPath('/')
-            ->withHttpOnly(true)
-            ->withSecure(true)
-            ->withSameSite(Cookie::SAMESITE_NONE);
     }
 }
