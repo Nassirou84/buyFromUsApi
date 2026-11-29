@@ -17,6 +17,12 @@ use Doctrine\ORM\EntityManagerInterface;
 use DomainException;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use Symfony\Contracts\Cache\ItemInterface;
+use Symfony\Contracts\Cache\TagAwareCacheInterface;
+
+use function sprintf;
+
+use const DATE_ATOM;
 
 class RatingService
 {
@@ -27,6 +33,7 @@ class RatingService
         private readonly RatingRepository $ratingRepository,
         private readonly GcsUploaderService $gcsUploaderService,
         private readonly UniqUidGenerator $uniqUidGenerator,
+        private readonly TagAwareCacheInterface $productRatingsCache,
     ) {
     }
 
@@ -118,6 +125,12 @@ class RatingService
                     $this->entityManager->flush();
                 }
             });
+
+            // After the commit, so a concurrent read can't re-cache the old page set.
+            $productUid = $rating->getProduct()?->getUid();
+            if (null !== $productUid) {
+                $this->productRatingsCache->invalidateTags([self::productRatingsTag($productUid)]);
+            }
         }
 
         return $rating;
@@ -138,23 +151,83 @@ class RatingService
     }
 
     /**
-     * Live (moderated) ratings of a product, newest first.
+     * One page of a product's live (moderated) ratings, newest first, as the public
+     * endpoint returns it: reviewer shown as "First L.", no isLive / user id / email.
      *
-     * @return array{items: list<Rating>, total: int}
+     * Cached per product + page + page size, and cleared by setLive() whenever one of
+     * the product's ratings goes live or offline. Unknown products are not cached.
+     *
+     * @return array{
+     *     items: list<array{uid: ?string, rate: ?int, content: ?string, tags: list<string>, images: list<string>, createdAt: ?string, author: ?string}>,
+     *     page: int,
+     *     itemsPerPage: int,
+     *     total: int,
+     *     totalPages: int,
+     * }
      *
      * @throws InvalidArgumentException when the product cannot be found
      */
-    public function getLiveRatingsForProduct(string $productUid, int $page, int $itemsPerPage): array
+    public function getPublicRatingsPage(string $productUid, int $page, int $itemsPerPage): array
     {
-        $product = $this->productRepository->findOneBy(['uid' => $productUid]);
-        if (!$product instanceof Product) {
-            throw new InvalidArgumentException('product_not_found');
+        $key = sprintf('product_ratings_%s_%d_%d', hash('xxh128', $productUid), $page, $itemsPerPage);
+
+        return $this->productRatingsCache->get($key, function (ItemInterface $item) use ($productUid, $page, $itemsPerPage): array {
+            $product = $this->productRepository->findOneBy(['uid' => $productUid]);
+            if (!$product instanceof Product) {
+                // Thrown out of the callback, so nothing is stored.
+                throw new InvalidArgumentException('product_not_found');
+            }
+            $item->tag(self::productRatingsTag($productUid));
+
+            $total = $this->ratingRepository->countLiveByProduct($product);
+            $items = [];
+            foreach ($this->ratingRepository->findLiveByProduct($product, $itemsPerPage, ($page - 1) * $itemsPerPage) as $rating) {
+                $items[] = [
+                    'uid' => $rating->getUid(),
+                    'rate' => $rating->getRate(),
+                    'content' => $rating->getContent(),
+                    'tags' => $rating->getTags() ?? [],
+                    'images' => $rating->getImages() ?? [],
+                    'createdAt' => $rating->getCreatedAt()?->format(DATE_ATOM),
+                    'author' => self::publicAuthorName($rating->getRatedBy()),
+                ];
+            }
+
+            return [
+                'items' => $items,
+                'page' => $page,
+                'itemsPerPage' => $itemsPerPage,
+                'total' => $total,
+                'totalPages' => (int) ceil($total / $itemsPerPage),
+            ];
+        });
+    }
+
+    /**
+     * Cache tag shared by every cached page of one product's ratings. Hashed because
+     * tags can't contain characters such as {}()/\@: that a uid might.
+     */
+    private static function productRatingsTag(string $productUid): string
+    {
+        return 'product_ratings_' . hash('xxh128', $productUid);
+    }
+
+    /**
+     * "First L." (or whichever part is set), so reviews never expose the full name.
+     */
+    private static function publicAuthorName(?User $user): ?string
+    {
+        if (!$user instanceof User) {
+            return null;
         }
 
-        return [
-            'items' => $this->ratingRepository->findLiveByProduct($product, $itemsPerPage, ($page - 1) * $itemsPerPage),
-            'total' => $this->ratingRepository->countLiveByProduct($product),
-        ];
+        $firstName = trim((string) $user->getFirstName());
+        $lastName = trim((string) $user->getLastName());
+        if ('' === $firstName) {
+            return '' === $lastName ? null : mb_strtoupper(mb_substr($lastName, 0, 1)) . '.';
+        }
+
+        return '' === $lastName ? $firstName : $firstName . ' ' . mb_strtoupper(mb_substr($lastName, 0, 1)) . '.';
     }
 
     /**

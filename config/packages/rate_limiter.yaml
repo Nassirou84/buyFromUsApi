@@ -49,3 +49,55 @@ framework:
             interval: '10 minutes'
             cache_pool: rate_limiter.cache
             lock_factory: null
+        # --- Abuse guards (src/EventListener/RouteRateLimitListener.php). Set well above what a real
+        # shopper can do, so only scripts hit them. Keyed by client IP (user id for
+        # basket_add when logged in); kept generous because mobile carriers put many
+        # customers behind one IP (CGNAT).
+
+        # POST /api/auth/google, /api/mobile/auth/google: each call verifies a token
+        # with Google and may create an account. A person signs in a few times a day.
+        google_login:
+            policy: 'sliding_window'
+            limit: 20
+            interval: '10 minutes'
+            cache_pool: rate_limiter.cache
+            lock_factory: null
+        # POST /api/paystack/verify-payment: one Paystack API call per request; the
+        # storefront sends one per checkout.
+        payment_verify:
+            policy: 'sliding_window'
+            limit: 30
+            interval: '10 minutes'
+            cache_pool: rate_limiter.cache
+            lock_factory: null
+        # POST /api/paystack/abort-payment: one Paystack lookup per request; sent
+        # when a shopper closes the payment popup or leaves the page.
+        payment_abort:
+            policy: 'sliding_window'
+            limit: 30
+            interval: '10 minutes'
+            cache_pool: rate_limiter.cache
+            lock_factory: null
+        # GET /api/guest/basket: every call. The storefront fetches it on page
+        # load / tab focus, i.e. a few times a minute at most.
+        guest_basket:
+            policy: 'sliding_window'
+            limit: 120
+            interval: '1 minute'
+            cache_pool: rate_limiter.cache
+            lock_factory: null
+        # GET /api/guest/basket calls that CREATE a basket row (no or unknown
+        # guest_basket_uid cookie). A browser creates one, then keeps its cookie.
+        guest_basket_create:
+            policy: 'sliding_window'
+            limit: 30
+            interval: '10 minutes'
+            cache_pool: rate_limiter.cache
+            lock_factory: null
+        # POST /api/basket/add: one click per add-to-cart.
+        basket_add:
+            policy: 'sliding_window'
+            limit: 60
+            interval: '1 minute'
+            cache_pool: rate_limiter.cache
+            lock_factory: null

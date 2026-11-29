@@ -128,7 +128,8 @@ final class RatingController extends AbstractController
      * Live reviews of a product, newest first. Query: page (default 1), itemsPerPage (default 10, max 50).
      *
      * Access: public. Only ratings with isLive = true are returned, and the reviewer is
-     * shown as "First L." (no email or user id).
+     * shown as "First L." (no email or user id). Pages are cached server side and
+     * cleared when one of the product's ratings is moderated.
      */
     #[Route('/api/products/{uid}/ratings', name: 'app_product_ratings', methods: ['GET'])]
     public function productRatings(string $uid, Request $request, RatingService $ratingService): JsonResponse
@@ -140,26 +141,12 @@ final class RatingController extends AbstractController
         );
 
         try {
-            $result = $ratingService->getLiveRatingsForProduct($uid, $page, $itemsPerPage);
+            $result = $ratingService->getPublicRatingsPage($uid, $page, $itemsPerPage);
         } catch (InvalidArgumentException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
         }
 
-        $items = [];
-        foreach ($result['items'] as $rating) {
-            $review = $this->describe($rating);
-            unset($review['isLive']);
-            $review['author'] = $this->publicAuthorName($rating->getRatedBy());
-            $items[] = $review;
-        }
-
-        return $this->json([
-            'items' => $items,
-            'page' => $page,
-            'itemsPerPage' => $itemsPerPage,
-            'total' => $result['total'],
-            'totalPages' => (int) ceil($result['total'] / $itemsPerPage),
-        ]);
+        return $this->json($result);
     }
 
     /**
@@ -195,24 +182,6 @@ final class RatingController extends AbstractController
         }
 
         return $this->json($this->describe($rating));
-    }
-
-    /**
-     * "Jane D." — enough to attribute a public review without exposing the customer.
-     */
-    private function publicAuthorName(?User $user): ?string
-    {
-        if (!$user instanceof User) {
-            return null;
-        }
-
-        $firstName = trim((string) $user->getFirstName());
-        $lastName = trim((string) $user->getLastName());
-        if ('' === $firstName) {
-            return '' === $lastName ? null : mb_strtoupper(mb_substr($lastName, 0, 1)) . '.';
-        }
-
-        return '' === $lastName ? $firstName : $firstName . ' ' . mb_strtoupper(mb_substr($lastName, 0, 1)) . '.';
     }
 
     /**

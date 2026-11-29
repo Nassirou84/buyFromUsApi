@@ -243,6 +243,10 @@ final class OrderService
         $order->setStatus(OrderStatusEnum::PENDING->value);
         $order->setIsPaidSuccessfully(false);
         $order->setPromoCode($appliedPromoCode);
+        // Delivery point picked on the map / from the device location, when the
+        // storefront sends one. Out-of-range or non-numeric values are dropped.
+        $order->setLat($this->normalizeCoordinate($shippingAddress['lat'] ?? null, 90.0));
+        $order->setLng($this->normalizeCoordinate($shippingAddress['lng'] ?? null, 180.0));
 
         if ($user instanceof User) {
             $order->setCustomer($user);
@@ -282,6 +286,24 @@ final class OrderService
         });
 
         return $order;
+    }
+
+    /**
+     * A latitude/longitude from the checkout payload as the DECIMAL string Doctrine
+     * stores (8 decimals), or null when missing, not numeric or beyond ±$max.
+     */
+    private function normalizeCoordinate(mixed $value, float $max): ?string
+    {
+        if (!is_numeric($value)) {
+            return null;
+        }
+
+        $value = (float) $value;
+        if (!is_finite($value) || abs($value) > $max) {
+            return null;
+        }
+
+        return sprintf('%.8F', $value);
     }
 
     /**

@@ -18,6 +18,14 @@ framework:
             product_search.cache:
                 adapter: cache.adapter.redis
                 default_lifetime: 600 # search-as-you-type suggestions; new products show up within 10 minutes
+            # Public review pages (GET /api/products/{uid}/ratings). Tagged per product and
+            # cleared when a rating goes live/offline; the TTL only bounds staler details
+            # such as a reviewer renaming themselves. `tags: true` (not redis_tag_aware) so
+            # it works whatever Redis's maxmemory-policy is.
+            product_ratings.cache:
+                adapter: cache.adapter.redis
+                tags: true
+                default_lifetime: 3600
             # Dedicated pool for every rate limiter / throttle (symfony/rate-limiter
             # factories, login_throttling, and the custom throttle services). Isolated
             # so counters can be flushed without touching the rest of the app cache.
@@ -37,5 +45,8 @@ when@test:
                     adapter: cache.adapter.array
                 product_search.cache:
                     adapter: cache.adapter.array
+                product_ratings.cache:
+                    adapter: cache.adapter.array
+                    tags: true
                 rate_limiter.cache:
                     adapter: cache.adapter.array

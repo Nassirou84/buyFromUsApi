@@ -27,6 +27,27 @@ class GuestBasketService
     return $basketUid ? $this->retrieveBasket($basketUid) : $this->createBasketAndPersist();
   }
 
+  /**
+   * The guest basket with this uid, or null when there is none (no cookie yet, or
+   * an unknown/stale uid). Never creates one.
+   */
+  public function findBasket(?string $basketUid): ?Basket
+  {
+    if (null === $basketUid || '' === $basketUid) {
+      return null;
+    }
+
+    return $this->basketRepository->findOneBy(['uid' => $basketUid]);
+  }
+
+  /**
+   * A new, empty guest basket (persisted).
+   */
+  public function createBasket(): Basket
+  {
+    return $this->createBasketAndPersist();
+  }
+
   private function retrieveBasket(string $basketUid): Basket
   {
     $basket = $this->basketRepository->findOneBy(['uid' => $basketUid]);

@@ -273,6 +273,20 @@ final class AuthorizationRegressionTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
+    public function testAddressLookupIsPublicAndValidatesInput(): void
+    {
+        // Public (guest checkout): anonymous callers get validation errors, not a 401.
+        // Invalid input is rejected before any Google call.
+        $this->client->request('GET', '/api/address/autocomplete');
+        self::assertResponseStatusCodeSame(400);
+
+        $this->client->request('GET', '/api/address/autocomplete', ['input' => 'Cocody', 'lat' => '5.3']);
+        self::assertResponseStatusCodeSame(400);
+
+        $this->client->request('GET', '/api/address/reverse', ['lat' => 'abc', 'lng' => '-4.0']);
+        self::assertResponseStatusCodeSame(400);
+    }
+
     public function testAnonymousCannotUploadBannerImage(): void
     {
         $this->client->request('POST', '/api/admin/banner/upload-image');

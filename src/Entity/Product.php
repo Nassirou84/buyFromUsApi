@@ -516,6 +516,10 @@ class Product
      * and no extra margin or tax is stacked on top. Falls back to the getActualPrice() formula when fullPrice is unusable.
      * Kept separate from "variants" so the raw values can be edited and saved back untouched.
      *
+     * Each variant also gets a "previousPrice" (its was-price): the variant's actualPrice scaled by the
+     * product's own markdown (getLastPrice() / getActualPrice()), so every variant shows the same
+     * percentage off as the main item. Null when the main item has no was-price above its price.
+     *
      * @return array<int, array<string, mixed>>|null
      */
     #[Groups(['product:read:details'])]
@@ -527,7 +531,14 @@ class Product
 
         $multiplier = $this->getRetailMultiplier();
 
-        return array_map(static function (mixed $variant) use ($multiplier): mixed {
+        // Main item's markdown, e.g. 1.25 when it was 25% more expensive. Null when there is none.
+        $actualPrice = $this->getActualPrice();
+        $lastPrice = $this->getLastPrice();
+        $markdown = null !== $lastPrice && null !== $actualPrice && $actualPrice > 0 && $lastPrice > $actualPrice
+            ? $lastPrice / $actualPrice
+            : null;
+
+        return array_map(static function (mixed $variant) use ($multiplier, $markdown): mixed {
             if (!is_array($variant)) {
                 return $variant;
             }
@@ -544,6 +555,10 @@ class Product
                     ? round((float) $price * $multiplier)
                     : PriceCalculator::calculate((float) $price);
             }
+
+            $variant['previousPrice'] = null !== $markdown && null !== $variant['actualPrice']
+                ? round($variant['actualPrice'] * $markdown)
+                : null;
 
             return $variant;
         }, $this->variants);

@@ -282,6 +282,13 @@ class Order
     #[ORM\OneToMany(targetEntity: ProductReturn::class, mappedBy: 'returnOrder')]
     private Collection $productReturns;
 
+    #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 8, nullable: true)]
+    private ?string $lat = null;
+
+    // 11 digits: longitude goes up to ±180 (3 integer digits).
+    #[ORM\Column(type: Types::DECIMAL, precision: 11, scale: 8, nullable: true)]
+    private ?string $lng = null;
+
     public function __construct()
     {
         $this->createdAt = new DateTime();
@@ -841,6 +848,30 @@ class Order
                 $productReturn->setReturnOrder(null);
             }
         }
+
+        return $this;
+    }
+
+    public function getLat(): ?string
+    {
+        return $this->lat;
+    }
+
+    public function setLat(?string $lat): static
+    {
+        $this->lat = $lat;
+
+        return $this;
+    }
+
+    public function getLng(): ?string
+    {
+        return $this->lng;
+    }
+
+    public function setLng(?string $lng): static
+    {
+        $this->lng = $lng;
 
         return $this;
     }
