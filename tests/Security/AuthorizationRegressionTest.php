@@ -8,6 +8,7 @@ use ApiPlatform\Metadata\HttpOperation;
 use ApiPlatform\Metadata\Resource\Factory\ResourceMetadataCollectionFactoryInterface;
 use App\Entity\Basket;
 use App\Entity\Product;
+use App\Entity\PromoCode;
 use App\Entity\Setting;
 use App\Entity\User;
 use App\Service\CurrencyProvider;
@@ -107,6 +108,62 @@ final class AuthorizationRegressionTest extends WebTestCase
         self::assertArrayHasKey('lastPrice', $data);
     }
 
+    public function testPromoCodesCannotBeEditedOrDeleted(): void
+    {
+        // Promo codes are immutable once created: refunds and past orders rely on their terms.
+        $factory = static::getContainer()->get(ResourceMetadataCollectionFactoryInterface::class);
+        foreach ($factory->create(PromoCode::class) as $resource) {
+            foreach ($resource->getOperations() as $name => $operation) {
+                if (!$operation instanceof HttpOperation) {
+                    continue;
+                }
+                self::assertNotContains(
+                    $operation->getMethod(),
+                    ['PUT', 'PATCH', 'DELETE'],
+                    sprintf('PromoCode operation "%s" must not allow %s', $name, $operation->getMethod()),
+                );
+                if ('POST' === $operation->getMethod()) {
+                    self::assertStringContainsString('ROLE_ADMIN', (string) $operation->getSecurity());
+                }
+            }
+        }
+    }
+
+    public function testAnonymousAndCustomerCannotTerminatePromoCode(): void
+    {
+        $this->json('POST', '/api/admin/promo_codes/1/terminate', []);
+        self::assertResponseStatusCodeSame(401);
+
+        $this->client->loginUser($this->createUser('customer-promo@test.com'));
+        $this->json('POST', '/api/admin/promo_codes/1/terminate', []);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testTerminateDeactivatesAndBackdatesPromoCode(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $promoCode = (new PromoCode())
+            ->setCode('TERMINATE-ME')
+            ->setDiscount('10')
+            ->setTerms(PromoCode::APPLY_ALL_USERS)
+            ->setExpiresAt((new \DateTime())->modify('+1 month'));
+        $em->persist($promoCode);
+        $em->flush();
+
+        $admin = $this->createUser('admin-promo@test.com');
+        $admin->setRoles(['ROLE_ADMIN']);
+        $em->flush();
+        $this->client->loginUser($admin);
+
+        $this->json('POST', sprintf('/api/admin/promo_codes/%d/terminate', $promoCode->getId()), []);
+        self::assertResponseIsSuccessful();
+
+        $em->clear();
+        $reloaded = $em->getRepository(PromoCode::class)->find($promoCode->getId());
+        self::assertFalse($reloaded->isActive());
+        self::assertLessThan(new \DateTime(), $reloaded->getExpiresAt());
+    }
+
     public function testAnonymousCannotCancelOrder(): void
     {
         $this->json('POST', '/api/orders/anything/cancel', []);
@@ -125,6 +182,38 @@ final class AuthorizationRegressionTest extends WebTestCase
         self::assertResponseStatusCodeSame(401);
     }
 
+    public function testAnonymousCannotRetryOrReconcileRefunds(): void
+    {
+        // Retrying or reconciling a gateway refund moves money: ROLE_ADMIN only.
+        $this->json('POST', '/api/admin/refunds/1/retry', []);
+        self::assertResponseStatusCodeSame(401);
+
+        $this->json('POST', '/api/admin/refunds/1/reconcile', ['resolution' => 'failed', 'note' => 'x']);
+        self::assertResponseStatusCodeSame(401);
+    }
+
+    public function testCustomerCannotRetryOrReconcileRefunds(): void
+    {
+        $this->client->loginUser($this->createUser('customer-refund@test.com'));
+
+        $this->json('POST', '/api/admin/refunds/1/retry', []);
+        self::assertResponseStatusCodeSame(403);
+
+        $this->json('POST', '/api/admin/refunds/1/reconcile', ['resolution' => 'failed', 'note' => 'x']);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testAnonymousAndCustomersCannotReadProductReturns(): void
+    {
+        // A return exposes its gateway refunds (references, statuses, amounts): ROLE_ADMIN only.
+        $this->json('GET', '/api/product_returns/1', []);
+        self::assertResponseStatusCodeSame(401);
+
+        $this->client->loginUser($this->createUser('customer-return@test.com'));
+        $this->json('GET', '/api/product_returns/1', []);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     public function testAnonymousCannotReadOrWriteAdminFaq(): void
     {
         $this->json('GET', '/api/admin/faq', []);
@@ -138,6 +227,73 @@ final class AuthorizationRegressionTest extends WebTestCase
 
         $this->json('PATCH', '/api/admin/faq/categories/1', ['title' => 'x']);
         self::assertResponseStatusCodeSame(401);
+    }
+
+    public function testAnonymousCannotPostRating(): void
+    {
+        $this->client->request('POST', '/api/ratings', [
+            'orderUid' => 'O-000000',
+            'productUid' => 'P-000000',
+            'rate' => 5,
+        ]);
+
+        self::assertResponseStatusCodeSame(401);
+    }
+
+    public function testOnlyAdminCanMakeRatingLive(): void
+    {
+        // Publishing a review is moderation: ROLE_ADMIN only.
+        $this->json('PATCH', '/api/admin/ratings/R-000000/live', ['isLive' => true]);
+        self::assertResponseStatusCodeSame(401);
+
+        $this->client->loginUser($this->createUser('customer-rating@test.com'));
+        $this->json('PATCH', '/api/admin/ratings/R-000000/live', ['isLive' => true]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testAdminGetsNotFoundForUnknownRating(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $admin = $this->createUser('admin-rating@test.com')->setRoles(['ROLE_ADMIN']);
+        $em->flush();
+        $this->client->loginUser($admin);
+
+        $this->json('PATCH', '/api/admin/ratings/R-000000/live', ['isLive' => true]);
+        self::assertResponseStatusCodeSame(404);
+
+        $this->json('PATCH', '/api/admin/ratings/R-000000/live', ['isLive' => 'yes']);
+        self::assertResponseStatusCodeSame(400);
+    }
+
+    public function testProductRatingsArePublic(): void
+    {
+        // Public read: anonymous gets a 404 for an unknown product, not a 401.
+        $this->client->request('GET', '/api/products/P-000000/ratings');
+
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    public function testRecentRatingsArePublic(): void
+    {
+        // Home page reviews: anonymous read, empty list rather than 401.
+        $this->client->request('GET', '/api/ratings/recent');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(['items' => []], json_decode((string) $this->client->getResponse()->getContent(), true));
+    }
+
+    public function testAddressLookupIsPublicAndValidatesInput(): void
+    {
+        // Public (guest checkout): anonymous callers get validation errors, not a 401.
+        // Invalid input is rejected before any Google call.
+        $this->client->request('GET', '/api/address/autocomplete');
+        self::assertResponseStatusCodeSame(400);
+
+        $this->client->request('GET', '/api/address/autocomplete', ['input' => 'Cocody', 'lat' => '5.3']);
+        self::assertResponseStatusCodeSame(400);
+
+        $this->client->request('GET', '/api/address/reverse', ['lat' => 'abc', 'lng' => '-4.0']);
+        self::assertResponseStatusCodeSame(400);
     }
 
     public function testAnonymousCannotUploadBannerImage(): void

@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 namespace App\Controller;
+
+use App\EventListener\RouteRateLimitListener;
 use App\Repository\BasketItemRepository;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 use App\Repository\ProductRepository;
@@ -13,6 +15,7 @@ use App\Service\WishlistService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 use function is_int;
@@ -26,6 +29,7 @@ final class BasketController extends AbstractController
         BasketService $basketService,
         ProductRepository $productRepository,
         GuestBasketService $guestBasketService,
+        RateLimiterFactoryInterface $guestBasketCreateLimiter,
     ): JsonResponse {
         $user = $this->getUser();
         $params = json_decode($request->getContent(), true);
@@ -50,11 +54,25 @@ final class BasketController extends AbstractController
         }
         $quantity = $params['quantity'] ?? 1;
         if (!$user instanceof \App\Entity\User) {
-            $guestBasketUid = $request->cookies->get('guest_basket_uid')
-                ?? null;
-            $basketItem = $guestBasketService->addToBasket($product, $guestBasketUid, $quantity, $variant);
-            return $this->json(['success' => true, 'message' => 'Ajouté au panier', 'basketItem' => $basketItem], 200, [], ['groups' => ['basket:read']]);
+            // First add from a browser with no basket yet (or a stale cookie): create
+            // the basket here and hand its cookie back, or the item would be lost.
+            $basket = $guestBasketService->findBasket($request->cookies->get(GuestBasketService::COOKIE_NAME));
+            $isNewBasket = null === $basket;
+            if ($isNewBasket) {
+                $limit = $guestBasketCreateLimiter->create('ip_' . RouteRateLimitListener::clientIp($request))->consume();
+                if (!$limit->isAccepted()) {
+                    return RouteRateLimitListener::tooManyRequests($limit->getRetryAfter());
+                }
+                $basket = $guestBasketService->createBasket();
+            }
 
+            $basketItem = $guestBasketService->addToBasket($product, $basket->getUid(), $quantity, $variant);
+            $response = $this->json(['success' => true, 'message' => 'Ajouté au panier', 'basketItem' => $basketItem], 200, [], ['groups' => ['basket:read']]);
+            if ($isNewBasket) {
+                $response->headers->setCookie($guestBasketService->createCookie($basket->getUid()));
+            }
+
+            return $response;
         }
 
         $basketItem = $basketService->addToBasket($user, $product, $quantity, $variant);

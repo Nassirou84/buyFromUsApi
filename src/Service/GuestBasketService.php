@@ -10,9 +10,13 @@ use App\Repository\BasketItemRepository;
 use App\Repository\BasketRepository;
 use App\Service\UniqUidGenerator;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\HttpFoundation\Cookie;
 
 class GuestBasketService
 {
+  /** Cookie holding a guest's basket uid (HttpOnly, 30 days). */
+  public const COOKIE_NAME = 'guest_basket_uid';
+
   public function __construct(
     private UniqUidGenerator $uniqUidGenerator,
     private BasketRepository $basketRepository,
@@ -27,13 +31,49 @@ class GuestBasketService
     return $basketUid ? $this->retrieveBasket($basketUid) : $this->createBasketAndPersist();
   }
 
-  private function retrieveBasket(string $basketUid): Basket
+  /**
+   * The guest basket with this uid, or null when there is none (no cookie yet, or
+   * an unknown/stale uid). Never creates one.
+   */
+  public function findBasket(?string $basketUid): ?Basket
   {
-    $basket = $this->basketRepository->findOneBy(['uid' => $basketUid]);
-    if (!$basket) {
-      return $this->createBasketAndPersist();
+    if (null === $basketUid || '' === $basketUid) {
+      return null;
     }
-    return $basket;
+
+    return $this->basketRepository->findOneBy(['uid' => $basketUid]);
+  }
+
+  /**
+   * A new, empty guest basket (persisted).
+   */
+  public function createBasket(): Basket
+  {
+    return $this->createBasketAndPersist();
+  }
+
+  /**
+   * Cookie that hands a guest their basket uid. SameSite=None + Secure because the
+   * storefront calls the API from another origin.
+   */
+  public function createCookie(string $basketUid): Cookie
+  {
+    return Cookie::create(self::COOKIE_NAME)
+      ->withValue($basketUid)
+      ->withExpires(new \DateTimeImmutable('+30 days'))
+      ->withPath('/')
+      ->withHttpOnly(true)
+      ->withSecure(true)
+      ->withSameSite(Cookie::SAMESITE_NONE);
+  }
+
+  /**
+   * The guest basket for this uid, or a new one when there is none (no cookie yet,
+   * or an unknown/stale uid).
+   */
+  private function retrieveBasket(?string $basketUid): Basket
+  {
+    return $this->findBasket($basketUid) ?? $this->createBasketAndPersist();
   }
 
   private function createBasketAndPersist(): Basket

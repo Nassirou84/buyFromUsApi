@@ -115,7 +115,36 @@ class GcsUploaderService
         $safeFilename = $this->sluggerInterface->slug($originalFilename);
         $safeUid = $this->sluggerInterface->slug($uid);
         $fileName = sprintf(
-            'request/%s/%s-%s.%s',
+            'images/request/%s/%s-%s.%s',
+            $safeUid,
+            $safeFilename,
+            uniqid(),
+            $file->guessExtension() ?? 'png',
+        );
+
+        $this->storageBucket->upload(
+            fopen($file->getPathname(), 'r'),
+            [
+                'name' => $fileName,
+                'metadata' => [
+                    'contentType' => $file->getMimeType(),
+                ],
+            ],
+        );
+
+        return sprintf('https://storage.googleapis.com/%s/%s', $this->storageBucket->name(), $fileName);
+    }
+
+    /**
+     * Uploads a rating image under "images/ratings/{uid}/" and returns its public URL.
+     */
+    public function uploadRatingImage(UploadedFile $file, string $uid): string
+    {
+        $originalFilename = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+        $safeFilename = $this->sluggerInterface->slug($originalFilename);
+        $safeUid = $this->sluggerInterface->slug($uid);
+        $fileName = sprintf(
+            'images/ratings/%s/%s-%s.%s',
             $safeUid,
             $safeFilename,
             uniqid(),

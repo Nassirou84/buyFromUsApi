@@ -18,6 +18,7 @@ use App\Message\OrderConfirmationMessage;
 use App\Repository\OrderRepository;
 use App\Repository\UserRepository;
 use App\Service\GcsUploaderService;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -43,7 +44,8 @@ final class OrderService
         private CurrencyProvider $currencyProvider,
         private GcsUploaderService $gcsUploaderService,
         private WorkflowRegistry $workflowRegistry,
-        private CacheInterface $cache
+        private CacheInterface $cache,
+        private StoreCreditService $storeCreditService,
     ) {
     }
 
@@ -173,6 +175,11 @@ final class OrderService
      * price is respected), the promo code discount is applied on that same subtotal, and the stored
      * orderPrice is the discounted subtotal plus shipping. The promo code is validated but NOT marked
      * as used here (it must only be consumed once payment succeeds).
+     *
+     * A logged-in customer's store credit is applied right away (debited, with a CreditTrail
+     * entry) so it can't be spent twice; Order::getAmountDue() is what Paystack has to collect.
+     * Guests never use store credit, even when their email matches an account. The credit is
+     * given back by cleanupFailedOrder() / markOrderAsFailed() if the order is never paid.
      */
     public function createPendingOrder(
         array $shippingAddress,
@@ -236,6 +243,10 @@ final class OrderService
         $order->setStatus(OrderStatusEnum::PENDING->value);
         $order->setIsPaidSuccessfully(false);
         $order->setPromoCode($appliedPromoCode);
+        // Delivery point picked on the map / from the device location, when the
+        // storefront sends one. Out-of-range or non-numeric values are dropped.
+        $order->setLat($this->normalizeCoordinate($shippingAddress['lat'] ?? null, 90.0));
+        $order->setLng($this->normalizeCoordinate($shippingAddress['lng'] ?? null, 180.0));
 
         if ($user instanceof User) {
             $order->setCustomer($user);
@@ -246,26 +257,53 @@ final class OrderService
             }
         }
 
-        $this->entityManager->persist($order);
+        // One transaction: if the order insert fails (e.g. the idempotency key is taken),
+        // the store credit debit is rolled back with it.
+        $this->entityManager->wrapInTransaction(function () use ($order, $basket, $user): void {
+            $this->entityManager->persist($order);
 
-        foreach ($basket->getBasketItems() as $item) {
-            $orderItem = new OrderItem();
-            $orderItem->setCurrentOrder($order);
-            $orderItem->setProduct($item->getProduct());
-            $orderItem->setQuantity($item->getQuantity());
-            $orderItem->setUnitPrice($item->getUnitPrice());
-            $orderItem->setVariant($item->getVariant());
-            $orderItem->setStatus(OrderItem::STATUS_PENDING);
-            $this->entityManager->persist($orderItem);
-            // Keep the inverse side in sync so $order->getProducts() is populated in
-            // memory. The saved-card inline charge finalizes in this same request and
-            // reads the items straight off this instance (no fresh reload like verify).
-            $order->addProduct($orderItem);
-        }
+            foreach ($basket->getBasketItems() as $item) {
+                $orderItem = new OrderItem();
+                $orderItem->setCurrentOrder($order);
+                $orderItem->setProduct($item->getProduct());
+                $orderItem->setQuantity($item->getQuantity());
+                $orderItem->setUnitPrice($item->getUnitPrice());
+                $orderItem->setVariant($item->getVariant());
+                $orderItem->setStatus(OrderItem::STATUS_PENDING);
+                $this->entityManager->persist($orderItem);
+                // Keep the inverse side in sync so $order->getProducts() is populated in
+                // memory. The saved-card inline charge finalizes in this same request and
+                // reads the items straight off this instance (no fresh reload like verify).
+                $order->addProduct($orderItem);
+            }
 
-        $this->entityManager->flush();
+            // Only the authenticated customer's own credit, never an account matched by email.
+            if ($user instanceof User) {
+                $this->storeCreditService->applyToOrder($user, $order);
+            }
+
+            $this->entityManager->flush();
+        });
 
         return $order;
+    }
+
+    /**
+     * A latitude/longitude from the checkout payload as the DECIMAL string Doctrine
+     * stores (8 decimals), or null when missing, not numeric or beyond ±$max.
+     */
+    private function normalizeCoordinate(mixed $value, float $max): ?string
+    {
+        if (!is_numeric($value)) {
+            return null;
+        }
+
+        $value = (float) $value;
+        if (!is_finite($value) || abs($value) > $max) {
+            return null;
+        }
+
+        return sprintf('%.8F', $value);
     }
 
     /**
@@ -284,14 +322,25 @@ final class OrderService
             return;
         }
 
-        // OrderItem uses orphanRemoval, but remove the lines explicitly so the cleanup does not
-        // rely on cascade behaviour and leaves no dangling rows behind.
-        foreach ($order->getProducts() as $orderItem) {
-            $this->entityManager->remove($orderItem);
-        }
+        $this->entityManager->wrapInTransaction(function () use ($order): void {
+            // Lock and re-check: a concurrent verify/webhook may have just paid it, and two
+            // aborts must not both give the store credit back.
+            $this->entityManager->refresh($order, LockMode::PESSIMISTIC_WRITE);
+            if ($order->isPaidSuccessfully() || OrderStatusEnum::PENDING->value !== $order->getStatus()) {
+                return;
+            }
 
-        $this->entityManager->remove($order);
-        $this->entityManager->flush();
+            $this->storeCreditService->releaseFromOrder($order);
+
+            // OrderItem uses orphanRemoval, but remove the lines explicitly so the cleanup does not
+            // rely on cascade behaviour and leaves no dangling rows behind.
+            foreach ($order->getProducts() as $orderItem) {
+                $this->entityManager->remove($orderItem);
+            }
+
+            $this->entityManager->remove($order);
+            $this->entityManager->flush();
+        });
     }
 
     /**
@@ -334,9 +383,15 @@ final class OrderService
         if (null === $order) {
             return;
         }
-        $order->setIsPaymentFailed(true);
-        $this->entityManager->persist($order);
-        $this->entityManager->flush();
+        $this->entityManager->wrapInTransaction(function () use ($order): void {
+            $order->setIsPaymentFailed(true);
+            // The order won't be fulfilled: give the applied store credit back.
+            if (!$order->isPaidSuccessfully()) {
+                $this->storeCreditService->releaseFromOrder($order);
+            }
+            $this->entityManager->persist($order);
+            $this->entityManager->flush();
+        });
     }
 
     public function confirmOrderAsPaid(string $orderUid): Order
@@ -460,6 +515,7 @@ final class OrderService
             'cod' => 'Cash à la livraison',
             'credit_card' => 'Carte de Crédit',
             'wave-money' => 'Wave',
+            'store_credit' => 'Crédit boutique',
             default => 'Unknown',
         };
 
@@ -670,8 +726,10 @@ final class OrderService
         foreach ($trackingNumbers as $entry) {
             $trackingNumber = is_array($entry) ? ($entry['trackingNumber'] ?? null) : null;
             $carrierName = is_array($entry) ? ($entry['carrierName'] ?? null) : null;
-            if (!is_string($trackingNumber) || '' === trim($trackingNumber)
-                || !is_string($carrierName) || '' === trim($carrierName)) {
+            if (
+                !is_string($trackingNumber) || '' === trim($trackingNumber)
+                || !is_string($carrierName) || '' === trim($carrierName)
+            ) {
                 throw new \InvalidArgumentException('each_tracking_number_requires_trackingNumber_and_carrierName');
             }
             $orderProcessed->addTrackingNumber([
@@ -964,9 +1022,13 @@ final class OrderService
         foreach ($orders as $orderData) {
             $order = $this->orderRepository->findOneBy(['uid' => $orderData['uid']]);
             if ($order && $order->getStatus() === OrderStatusEnum::OUT_FOR_DELIVERY->value) {
+                $pin = random_int(100000, 999999);
                 $orderAssign = new AssignDelivery();
                 $orderAssign->setAssignOrder($order);
                 $orderAssign->setDriver($deliveryPerson);
+                $orderAssign->setIsStarted(false);
+                $orderAssign->setIsCompleted(false);
+                $orderAssign->setDeliveryPin((string) $pin);
 
                 $this->entityManager->persist($orderAssign);
                 $this->entityManager->persist($order);

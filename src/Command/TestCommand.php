@@ -3,7 +3,6 @@
 namespace App\Command;
 
 use App\Service\SecretManagerService;
-use App\Service\GoogleKmsService;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
@@ -14,10 +13,10 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 )]
 class TestCommand
 {
-    private GoogleKmsService $secretManagerService;
+    private SecretManagerService $secretManagerService;
 
     public function __construct(
-        GoogleKmsService $secretManagerService
+        SecretManagerService $secretManagerService
     ) {
         $this->secretManagerService = $secretManagerService;
         // You can inject services here if needed
@@ -27,13 +26,10 @@ class TestCommand
         SymfonyStyle $io
     ): int {
 
-        $secret = 'my_secret_value';
-        $encrypted = $this->secretManagerService->encrypt($secret);
-        $decrypted = $this->secretManagerService->decrypt($encrypted);
+        $secret = 'places_api_key';
+        $value = $this->secretManagerService->getSecret($secret);
 
-        $io->success("Original: $secret");
-        $io->success("Encrypted: $encrypted");
-        $io->success("Decrypted: $decrypted");
+        $io->success("Value: $value");
 
         return Command::SUCCESS;
     }

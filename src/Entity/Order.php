@@ -128,28 +128,28 @@ class Order
     private ?User $customer = null;
 
     #[ORM\Column(length: 255)]
-    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read'])]
+    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read', 'assignDelivery:read'])]
     private ?string $fullName = null;
 
 
     #[ORM\Column(length: 255)]
-    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read'])]
+    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read', 'assignDelivery:read'])]
     private ?string $street = null;
 
     #[ORM\Column(length: 255)]
-    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read'])]
+    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read', 'assignDelivery:read'])]
     private ?string $city = null;
 
     #[ORM\Column(length: 255)]
-    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read'])]
+    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read', 'assignDelivery:read'])]
     private ?string $state = null;
 
     #[ORM\Column]
-    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'product_return:read'])]
+    #[Groups(['order:write', 'order:read', 'assignDelivery:read', 'product_return:read', 'assignDelivery:read'])]
     private ?DateTime $createdAt = null;
 
     #[ORM\Column(length: 255)]
-    #[Groups(['order:read', 'order:edit', 'assignDelivery:read', 'assignDelivery:driver'])]
+    #[Groups(['order:read', 'order:edit', 'assignDelivery:read', 'assignDelivery:driver', 'assignDelivery:read'])]
     private ?string $status = null;
 
     #[ORM\Column(nullable: true)]
@@ -157,7 +157,7 @@ class Order
     private ?DateTime $updatedAt = null;
 
     #[ORM\Column(length: 255)]
-    #[Groups(['order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read'])]
+    #[Groups(['order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read', 'assignDelivery:read'])]
     private ?string $uid = null;
 
     /**
@@ -172,11 +172,11 @@ class Order
     private ?DateTime $estimatedDeliveryAt = null;
 
     #[ORM\Column(length: 255, nullable: true)]
-    #[Groups(['order:read', 'assignDelivery:driver', 'product_return:read'])]
+    #[Groups(['order:read', 'assignDelivery:driver', 'product_return:read', 'assignDelivery:read'])]
     private ?string $country = null;
 
     #[ORM\Column(length: 255, nullable: true)]
-    #[Groups(['order:read', 'assignDelivery:driver', 'product_return:read'])]
+    #[Groups(['order:read', 'assignDelivery:driver', 'product_return:read', 'assignDelivery:read'])]
     private ?string $suite = null;
 
     /**
@@ -187,10 +187,11 @@ class Order
     private Collection $payments;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Groups(['order:read', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read', 'assignDelivery:read'])]
     private ?string $email = null;
 
     #[ORM\Column(nullable: true)]
-    #[Groups(['order:read', 'assignDelivery:read', 'product_return:read'])]
+    #[Groups(['order:read', 'assignDelivery:read', 'product_return:read', 'assignDelivery:read'])]
     private ?bool $isPriority = null;
 
     #[ORM\Column(nullable: true)]
@@ -206,7 +207,7 @@ class Order
     private ?float $shippingFee = null;
 
     #[ORM\Column(length: 255, nullable: true)]
-    #[Groups(['order:read', 'order:edit', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read'])]
+    #[Groups(['order:read', 'order:edit', 'assignDelivery:read', 'assignDelivery:driver', 'product_return:read', 'assignDelivery:read'])]
     private ?string $phone = null;
 
     #[ORM\Column(length: 255)]
@@ -233,7 +234,7 @@ class Order
     private ?string $authorizationUrl = null;
 
     #[ORM\Column(nullable: true)]
-    #[Groups(['order:read', 'product_return:read'])]
+    #[Groups(['order:read', 'product_return:read', 'assignDelivery:read'])]
     private ?\DateTime $deliveredAt = null;
 
     #[ORM\Column(type: Types::TEXT, nullable: true)]
@@ -267,10 +268,26 @@ class Order
     private ?bool $isPaymentFailed = null;
 
     /**
+     * Store credit applied to this order (whole currency units), taken from the
+     * customer's balance when the order was created. The payment provider is only
+     * charged getAmountDue(). Reset to 0 when the reservation is released.
+     */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['order:read', 'product_return:read'])]
+    private ?int $storeCreditUsed = null;
+
+    /**
      * @var Collection<int, ProductReturn>
      */
     #[ORM\OneToMany(targetEntity: ProductReturn::class, mappedBy: 'returnOrder')]
     private Collection $productReturns;
+
+    #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 8, nullable: true)]
+    private ?string $lat = null;
+
+    // 11 digits: longitude goes up to ±180 (3 integer digits).
+    #[ORM\Column(type: Types::DECIMAL, precision: 11, scale: 8, nullable: true)]
+    private ?string $lng = null;
 
     public function __construct()
     {
@@ -291,6 +308,28 @@ class Order
     public function getOrderPrice(): ?float
     {
         return $this->orderPrice;
+    }
+
+    public function getStoreCreditUsed(): int
+    {
+        return $this->storeCreditUsed ?? 0;
+    }
+
+    public function setStoreCreditUsed(?int $storeCreditUsed): static
+    {
+        $this->storeCreditUsed = $storeCreditUsed;
+
+        return $this;
+    }
+
+    /**
+     * What the payment provider still has to collect: the order total minus the
+     * store credit applied. 0 when store credit covers the whole order.
+     */
+    #[Groups(['order:read'])]
+    public function getAmountDue(): float
+    {
+        return max(0.0, (float) $this->orderPrice - $this->getStoreCreditUsed());
     }
 
     public function setOrderPrice(float $orderPrice): static
@@ -809,6 +848,30 @@ class Order
                 $productReturn->setReturnOrder(null);
             }
         }
+
+        return $this;
+    }
+
+    public function getLat(): ?string
+    {
+        return $this->lat;
+    }
+
+    public function setLat(?string $lat): static
+    {
+        $this->lat = $lat;
+
+        return $this;
+    }
+
+    public function getLng(): ?string
+    {
+        return $this->lng;
+    }
+
+    public function setLng(?string $lng): static
+    {
+        $this->lng = $lng;
 
         return $this;
     }
