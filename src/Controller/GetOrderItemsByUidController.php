@@ -39,7 +39,7 @@ final class GetOrderItemsByUidController extends AbstractController
 
         return new JsonResponse([
             'items' => $items,
-            'acceptStoreCredit' => $orderAcceptStoreCredit,
+            'acceptStoreCredit' => $orderAcceptStoreCredit
         ], Response::HTTP_OK);
     }
 }

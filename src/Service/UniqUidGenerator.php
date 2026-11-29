@@ -32,6 +32,8 @@ class UniqUidGenerator
             $prefix = 'P-';
         } elseif ('App\Entity\ProductReturn' === $classEntity) {
             $prefix = 'X-';
+        } elseif ('App\Entity\Rating' === $classEntity) {
+            $prefix = 'T-';
         }
 
         do {

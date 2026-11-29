@@ -234,6 +234,12 @@ class Product
     #[ORM\OneToMany(targetEntity: Rating::class, mappedBy: 'product', orphanRemoval: true)]
     private Collection $ratings;
 
+    #[ORM\Column(nullable: true)]
+    private ?int $productRate = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?int $totalRates = null;
+
 
 
     public function __construct(
@@ -831,6 +837,30 @@ class Product
                 $rating->setProduct(null);
             }
         }
+
+        return $this;
+    }
+
+    public function getProductRate(): ?int
+    {
+        return $this->productRate;
+    }
+
+    public function setProductRate(?int $productRate): static
+    {
+        $this->productRate = $productRate;
+
+        return $this;
+    }
+
+    public function getTotalRates(): ?int
+    {
+        return $this->totalRates;
+    }
+
+    public function setTotalRates(?int $totalRates): static
+    {
+        $this->totalRates = $totalRates;
 
         return $this;
     }

@@ -41,6 +41,13 @@ class CreditTrail
     #[ORM\Column(nullable: true)]
     private ?int $balanceAfter = null;
 
+    /**
+     * Uid of the order the credit was spent on (or released from). A plain uid, not a
+     * relation: an abandoned pending order is deleted, and its trail must survive.
+     */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $orderUid = null;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -126,6 +133,18 @@ class CreditTrail
     public function setBalanceAfter(?int $balanceAfter): static
     {
         $this->balanceAfter = $balanceAfter;
+
+        return $this;
+    }
+
+    public function getOrderUid(): ?string
+    {
+        return $this->orderUid;
+    }
+
+    public function setOrderUid(?string $orderUid): static
+    {
+        $this->orderUid = $orderUid;
 
         return $this;
     }

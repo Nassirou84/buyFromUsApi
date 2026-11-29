@@ -8,6 +8,8 @@ use App\Entity\Order;
 use App\Entity\Payment;
 use App\Repository\OrderRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\EntityManagerInterface;
 use Throwable;
 
 use function is_array;
@@ -33,11 +35,14 @@ final class PaymentFinalizationService
      */
     private const AMOUNT_TOLERANCE_SUBUNIT = 1;
 
+    public const STORE_CREDIT_PROVIDER = 'store_credit';
+
     public function __construct(
         private readonly OrderRepository $orderRepository,
         private readonly OrderService $orderService,
         private readonly PaymentService $paymentService,
         private readonly PaymentMethodService $paymentMethodService,
+        private readonly EntityManagerInterface $entityManager,
     ) {
     }
 
@@ -95,9 +100,10 @@ final class PaymentFinalizationService
         }
 
         // Never fulfil an order for less than it costs: compare the amount Paystack
-        // actually settled (currency subunit) against the authoritative order total.
+        // actually settled (currency subunit) against what was left to pay once the
+        // store credit applied at checkout is taken off the order total.
         $paidSubunit = (int) ($txData['amount'] ?? 0);
-        $expectedSubunit = (int) round((float) $order->getOrderPrice() * 100);
+        $expectedSubunit = (int) round($order->getAmountDue() * 100);
         if ($paidSubunit + self::AMOUNT_TOLERANCE_SUBUNIT < $expectedSubunit) {
             $this->orderService->markOrderAsFailed((string) $orderUid);
 
@@ -112,6 +118,13 @@ final class PaymentFinalizationService
         $details = $this->buildDetails($order, $reference, $status);
 
         $payment = $this->buildPayment($txData, $reference, $order);
+
+        // Part of the order was paid with store credit: record that share too, so the
+        // order's payments add up to its total. Persisted here so the flush below
+        // inserts both Payments together (or neither, on the verify/webhook race).
+        if ($order->getStoreCreditUsed() > 0) {
+            $this->entityManager->persist($this->buildStoreCreditPayment($order));
+        }
 
         try {
             $this->paymentService->createPayment($payment);
@@ -143,6 +156,81 @@ final class PaymentFinalizationService
         }
 
         return ['outcome' => 'finalized', 'details' => $details];
+    }
+
+    /**
+     * Settles an order that store credit covers entirely (amount due 0): no Paystack
+     * call. The credit was already debited (with its CreditTrail entry) when the order
+     * was created; this confirms the order, records a `store_credit` Payment and sends
+     * the confirmation. Idempotent: a second call returns `already_processed`.
+     *
+     * @return array{outcome: string, details: array<string, mixed>|null}
+     *                                                                    outcome: finalized | already_processed | amount_due
+     */
+    public function finalizeWithStoreCredit(Order $order): array
+    {
+        $reference = (string) $order->getPaystackReference();
+
+        if ($order->getStoreCreditUsed() <= 0 || $order->getAmountDue() > 0) {
+            return ['outcome' => 'amount_due', 'details' => null];
+        }
+
+        // Lock the order so a concurrent replay can't record the payment twice, and
+        // confirm + record together: never a store-credit Payment on an unpaid order.
+        $payment = $this->entityManager->wrapInTransaction(function () use ($order): ?Payment {
+            $this->entityManager->refresh($order, LockMode::PESSIMISTIC_WRITE);
+            if ($order->isPaidSuccessfully()) {
+                return null;
+            }
+
+            $payment = $this->buildStoreCreditPayment($order);
+            $this->paymentService->createPayment($payment);
+            $this->orderService->confirmOrderAsPaid((string) $order->getUid());
+
+            return $payment;
+        });
+
+        $details = $this->buildDetails($order, $reference, 'success');
+        if (null === $payment) {
+            return ['outcome' => 'already_processed', 'details' => $details];
+        }
+
+        try {
+            $this->orderService->sendOrderConfirmation($order, $payment);
+        } catch (Throwable $e) {
+            // Order is paid and recorded; email can be resent later.
+        }
+
+        return ['outcome' => 'finalized', 'details' => $details];
+    }
+
+    /**
+     * Transaction id of the store-credit share of an order. Distinct from the Paystack
+     * reference, which the Paystack Payment uses (transactionId is unique).
+     */
+    public static function storeCreditTransactionId(Order $order): string
+    {
+        return 'credit_' . $order->getPaystackReference();
+    }
+
+    private function buildStoreCreditPayment(Order $order): Payment
+    {
+        $amount = (float) $order->getStoreCreditUsed();
+        $taxRate = (int) ($_ENV['TAX_RATE'] ?? 18);
+
+        $payment = new Payment();
+        $payment->setTransactionId(self::storeCreditTransactionId($order));
+        $payment->setAmount($amount);
+        $payment->setCurrencyCode('XOF');
+        $payment->setStatus('success');
+        $payment->setTaxedAmount($amount * 0.18);
+        $payment->setPaymentMethod(self::STORE_CREDIT_PROVIDER);
+        $payment->setPaymentProvider(self::STORE_CREDIT_PROVIDER);
+        $payment->setFees(0.0);
+        $payment->setUserOrder($order);
+        $payment->setTaxRate($taxRate);
+
+        return $payment;
     }
 
     /**
@@ -199,6 +287,8 @@ final class PaymentFinalizationService
             'email' => $order->getEmail(),
             'estimatedDeliveryAt' => $order->getEstimatedDeliveryAt()?->format('Y-m-d H:i:s'),
             'totalAmount' => $order->getOrderPrice(),
+            'storeCreditUsed' => $order->getStoreCreditUsed(),
+            'amountDue' => $order->getAmountDue(),
             'fullAddress' => $order->getFullAddress(),
             'items' => $items,
         ];

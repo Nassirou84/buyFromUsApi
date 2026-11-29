@@ -229,6 +229,50 @@ final class AuthorizationRegressionTest extends WebTestCase
         self::assertResponseStatusCodeSame(401);
     }
 
+    public function testAnonymousCannotPostRating(): void
+    {
+        $this->client->request('POST', '/api/ratings', [
+            'orderUid' => 'O-000000',
+            'productUid' => 'P-000000',
+            'rate' => 5,
+        ]);
+
+        self::assertResponseStatusCodeSame(401);
+    }
+
+    public function testOnlyAdminCanMakeRatingLive(): void
+    {
+        // Publishing a review is moderation: ROLE_ADMIN only.
+        $this->json('PATCH', '/api/admin/ratings/R-000000/live', ['isLive' => true]);
+        self::assertResponseStatusCodeSame(401);
+
+        $this->client->loginUser($this->createUser('customer-rating@test.com'));
+        $this->json('PATCH', '/api/admin/ratings/R-000000/live', ['isLive' => true]);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testAdminGetsNotFoundForUnknownRating(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $admin = $this->createUser('admin-rating@test.com')->setRoles(['ROLE_ADMIN']);
+        $em->flush();
+        $this->client->loginUser($admin);
+
+        $this->json('PATCH', '/api/admin/ratings/R-000000/live', ['isLive' => true]);
+        self::assertResponseStatusCodeSame(404);
+
+        $this->json('PATCH', '/api/admin/ratings/R-000000/live', ['isLive' => 'yes']);
+        self::assertResponseStatusCodeSame(400);
+    }
+
+    public function testProductRatingsArePublic(): void
+    {
+        // Public read: anonymous gets a 404 for an unknown product, not a 401.
+        $this->client->request('GET', '/api/products/P-000000/ratings');
+
+        self::assertResponseStatusCodeSame(404);
+    }
+
     public function testAnonymousCannotUploadBannerImage(): void
     {
         $this->client->request('POST', '/api/admin/banner/upload-image');

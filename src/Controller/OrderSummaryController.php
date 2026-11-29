@@ -32,6 +32,7 @@ final class OrderSummaryController extends AbstractController
             'totalOrders' => $totalOrders,
             'activeOrders' => $activeOrders,
             'totalSpent' => ceil($totalSpent ?? 0),
+            'creditBalance' => $user->getCreditBalance() ?? 0,
         ]);
     }
 }

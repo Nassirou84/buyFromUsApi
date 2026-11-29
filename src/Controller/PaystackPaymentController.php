@@ -156,6 +156,8 @@ final class PaystackPaymentController extends AbstractController
                 'reference' => $order->getPaystackReference(),
                 'authorization_url' => $order->getAuthorizationUrl(),
                 'order_uid' => $order->getUid(),
+                'storeCreditUsed' => $order->getStoreCreditUsed(),
+                'amountDue' => $order->getAmountDue(),
             ]);
         }
 
@@ -177,6 +179,24 @@ final class PaystackPaymentController extends AbstractController
     {
         if ($order->isPaidSuccessfully()) {
             return new JsonResponse(['success' => false, 'message' => 'order_already_paid'], 400);
+        }
+
+        // Store credit covers the whole order: nothing for Paystack to collect. The
+        // credit was debited when the order was created; settle it here, no gateway call.
+        if ($order->getStoreCreditUsed() > 0 && $order->getAmountDue() <= 0) {
+            $result = $this->paymentFinalizer->finalizeWithStoreCredit($order);
+            if (null === $result['details']) {
+                return new JsonResponse(
+                    ['success' => false, 'message' => $result['outcome']],
+                    Response::HTTP_CONFLICT,
+                );
+            }
+
+            $details = $result['details'];
+            $details['charged'] = true;
+            $details['order_uid'] = $order->getUid();
+
+            return new JsonResponse($details);
         }
 
         $savedPaymentMethodId = $checkout['savedPaymentMethodId'];
@@ -229,7 +249,7 @@ final class PaystackPaymentController extends AbstractController
                 // hosted checkout so Paystack runs interactive auth (3DS/OTP/PIN) instead
                 // of a card-not-present charge_authorization. Threshold 0 disables this.
                 $stepUpRequired = $this->savedCardStepUpThreshold > 0.0
-                    && (float) $order->getOrderPrice() >= $this->savedCardStepUpThreshold;
+                    && $order->getAmountDue() >= $this->savedCardStepUpThreshold;
 
                 if (!$stepUpRequired) {
                     // Decrypt the token and charge it directly, server-to-server, with
@@ -244,7 +264,7 @@ final class PaystackPaymentController extends AbstractController
                         $charge = $this->paystackService->chargeAuthorization(
                             authorizationCode: $this->paymentMethodService->decryptAuthorizationCode($savedMethod),
                             email: $email,
-                            amount: $order->getOrderPrice(),
+                            amount: $order->getAmountDue(),
                             reference: $reference,
                             orderUid: $order->getUid()
                         );
@@ -323,7 +343,7 @@ final class PaystackPaymentController extends AbstractController
         try {
             $result = $this->paystackService->initializeTransaction(
                 email: $email,
-                amount: $order->getOrderPrice(),
+                amount: $order->getAmountDue(),
                 reference: $reference,
                 channels: $channels,
                 saveCard: $checkout['saveCard'],
@@ -358,6 +378,8 @@ final class PaystackPaymentController extends AbstractController
             'reference' => $reference,
             'authorization_url' => $authorizationUrl,
             'order_uid' => $order->getUid(),
+            'storeCreditUsed' => $order->getStoreCreditUsed(),
+            'amountDue' => $order->getAmountDue(),
         ]);
     }
 

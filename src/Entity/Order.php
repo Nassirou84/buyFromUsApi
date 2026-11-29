@@ -268,6 +268,15 @@ class Order
     private ?bool $isPaymentFailed = null;
 
     /**
+     * Store credit applied to this order (whole currency units), taken from the
+     * customer's balance when the order was created. The payment provider is only
+     * charged getAmountDue(). Reset to 0 when the reservation is released.
+     */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['order:read', 'product_return:read'])]
+    private ?int $storeCreditUsed = null;
+
+    /**
      * @var Collection<int, ProductReturn>
      */
     #[ORM\OneToMany(targetEntity: ProductReturn::class, mappedBy: 'returnOrder')]
@@ -292,6 +301,28 @@ class Order
     public function getOrderPrice(): ?float
     {
         return $this->orderPrice;
+    }
+
+    public function getStoreCreditUsed(): int
+    {
+        return $this->storeCreditUsed ?? 0;
+    }
+
+    public function setStoreCreditUsed(?int $storeCreditUsed): static
+    {
+        $this->storeCreditUsed = $storeCreditUsed;
+
+        return $this;
+    }
+
+    /**
+     * What the payment provider still has to collect: the order total minus the
+     * store credit applied. 0 when store credit covers the whole order.
+     */
+    #[Groups(['order:read'])]
+    public function getAmountDue(): float
+    {
+        return max(0.0, (float) $this->orderPrice - $this->getStoreCreditUsed());
     }
 
     public function setOrderPrice(float $orderPrice): static
