@@ -74,7 +74,8 @@ final class PaystackPaymentController extends AbstractController
             'shippingAddress' => $shippingAddress,
             // Cards only: mobile money carries no reusable charge token, so there
             // is nothing to save for future purchases.
-            'saveCard' => (bool) ($data['saveCard'] ?? false),
+            // filter_var, not (bool): a client sending "false" must not opt in.
+            'saveCard' => filter_var($data['saveCard'] ?? false, FILTER_VALIDATE_BOOLEAN),
         ];
 
         $basket = $this->basketRepository->findOneBy(['uid' => $basketUid]);

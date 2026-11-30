@@ -511,12 +511,12 @@ final class OrderService
 
     public function sendOrderConfirmationMessage(Order $order, Payment $payment, $items, $discountAmount, $totalAmount, $subTotal, $taxAmount, $shippingCost, $shippingAddress, ): void
     {
+        // Payment::paymentMethod holds the Paystack channel for gateway payments.
         $paymentType = match ($payment->getPaymentMethod()) {
-            'cod' => 'Cash à la livraison',
-            'credit_card' => 'Carte de Crédit',
-            'wave-money' => 'Wave',
-            'store_credit' => 'Crédit boutique',
-            default => 'Unknown',
+            Payment::PAYMENT_METHOD_CARD => 'Carte bancaire',
+            Payment::PAYMENT_METHOD_MOBILE_MONEY => 'Mobile Money',
+            Payment::PAYMENT_METHOD_STORE_CREDIT => 'Crédit boutique',
+            default => 'Autre',
         };
 
         $this->messageBusInterface->dispatch(
@@ -584,7 +584,7 @@ final class OrderService
                 'VARIANT' => $item->getVariantLabel(),
                 'QUANTITY' => $item->getQuantity(),
                 'PRICE' => $item->getUnitPrice(),
-                'SKU' => 'PR-' . $product?->getId(),
+                'SKU' => 'PR-' . $product?->getUid(),
             ];
             $subTotal += $item->getUnitPrice() * $item->getQuantity();
         }
