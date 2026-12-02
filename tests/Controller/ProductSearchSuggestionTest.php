@@ -53,6 +53,19 @@ final class ProductSearchSuggestionTest extends WebTestCase
                 $this->em->persist((new Photo())->setUrl('https://cdn.test/p3-first.jpg')->setProduct($product));
             }
         }
+        // Found only through its tags.
+        $this->em->persist((new Product())
+            ->setUid('P-TAGGED')
+            ->setTitle('Lenovo ThinkCentre M70q')
+            ->setBrand('Lenovo')
+            ->setSeller('amazon')
+            ->setSlug('product-tagged')
+            ->setUsdPrice(10.0)
+            ->setFullPrice(12.0)
+            ->setIsAvailable(true)
+            ->setProductCondition(Product::PRODUCT_CONDITION_NEW)
+            ->setCategory($category)
+            ->setKeywords(['Mini PC', 'Office PC', 'Économe en énergie']));
         $this->em->flush();
         $this->em->clear();
     }
@@ -76,6 +89,26 @@ final class ProductSearchSuggestionTest extends WebTestCase
         ], $data['suggestions']);
 
         self::assertSame([['type' => 'key', 'key' => 'Apple']], $this->suggest('APP')['suggestions']);
+    }
+
+    public function testSuggestsProductsTaggedWithTheText(): void
+    {
+        self::assertSame(['Lenovo ThinkCentre M70q'], array_column($this->suggest('mini pc')['suggestions'], 'title'));
+        self::assertSame(['Lenovo ThinkCentre M70q'], array_column($this->suggest('ÉCONOME')['suggestions'], 'title'), 'accents and case');
+    }
+
+    public function testTheCatalogSearchMatchesTheKeywords(): void
+    {
+        foreach (['office pc', 'Mini', 'économe'] as $keyword) {
+            $this->client->request('GET', '/api/products', ['keyword' => $keyword], [], ['HTTP_ACCEPT' => 'application/ld+json']);
+            self::assertResponseIsSuccessful();
+            $data = json_decode((string) $this->client->getResponse()->getContent(), true);
+            self::assertSame(['product-tagged'], array_column($data['member'], 'slug'), $keyword);
+        }
+
+        // The title, brand and seller are still searched.
+        $this->client->request('GET', '/api/products', ['keyword' => 'galaxy'], [], ['HTTP_ACCEPT' => 'application/ld+json']);
+        self::assertSame(['product-2'], array_column(json_decode((string) $this->client->getResponse()->getContent(), true)['member'], 'slug'));
     }
 
     public function testShortOrUnknownQueriesReturnNothingAndTheEndpointIsPublic(): void

@@ -13,6 +13,7 @@ use App\Filter\ProductKeywordFilter;
 use App\Filter\ProductNewArrivalsFilter;
 use App\Filter\ProductPriceRangeFilter;
 use App\Repository\ProductRepository;
+use App\Service\KeywordNormalizer;
 use App\Service\PriceCalculator;
 use App\State\ProductStateProcessor;
 use Doctrine\Common\Collections\ArrayCollection;
@@ -242,6 +243,24 @@ class Product
     #[Assert\Choice(callback: [SizeTypeEnum::class, 'values'])]
     #[Groups(['product:read:details', 'product:read', 'basket:read', 'order:read'])]
     private ?string $sizeType = null;
+
+    /**
+     * Keywords (tags) of the product. A new product starts with its subcategory's keywords; the admin removes or
+     * adds some. Cleaned by KeywordNormalizer.
+     *
+     * @var list<string>|null
+     */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    #[Groups(['product:read:details', 'product:read'])]
+    // @phpstan-ignore property.unusedType (rows saved before this column existed load NULL)
+    private ?array $keywords = [];
+
+    /**
+     * Lowercase copy of $keywords ("mini pc | gaming pc"), kept by setKeywords() for the catalog search: the JSON
+     * column escapes accents ("\u00e9") on SQLite and MariaDB, so LIKE cannot search it. Never serialized.
+     */
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $keywordsSearch = null;
 
     #[ORM\Column(nullable: true)]
     #[Groups(['product:read:details', 'product:read'])]
@@ -704,6 +723,30 @@ class Product
         $this->sizeSupport = $sizeSupport;
 
         return $this;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getKeywords(): array
+    {
+        return $this->keywords ?? [];
+    }
+
+    /**
+     * @param array<mixed>|null $keywords
+     */
+    public function setKeywords(?array $keywords): static
+    {
+        $this->keywords = KeywordNormalizer::normalize($keywords);
+        $this->keywordsSearch = [] === $this->keywords ? null : mb_strtolower(implode(' | ', $this->keywords));
+
+        return $this;
+    }
+
+    public function getKeywordsSearch(): ?string
+    {
+        return $this->keywordsSearch;
     }
 
     public function getSizeType(): ?string

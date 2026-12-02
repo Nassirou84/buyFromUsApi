@@ -162,6 +162,10 @@ final class ProductController extends AbstractController
         $product->setShowConditionChart('true' === ($data['showConditionChart'] ?? null));
         $product->setSizeSupport($sizeSupport);
         $product->setSizeType($sizeType?->value);
+        // The manager sends the final tags (inherited from the subcategory, minus the removed ones, plus its own);
+        // a client that sends none gets the subcategory's defaults.
+        $keywords = array_key_exists('keywords', $data) ? json_decode((string) $data['keywords'], true) : $subcategory?->getKeywords();
+        $product->setKeywords(is_array($keywords) ? $keywords : null);
         $product->setSlug($slug);
         $productService->updateLatestPrice($product);
 

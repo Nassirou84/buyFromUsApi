@@ -328,6 +328,9 @@ class ProductService
         if (array_key_exists('features', $data)) {
             $product->setFeatures(is_array($data['features']) ? array_values($data['features']) : null);
         }
+        if (array_key_exists('keywords', $data)) {
+            $product->setKeywords(is_array($data['keywords']) ? $data['keywords'] : null);
+        }
         $product->setUpdatedAt(new DateTime());
     }
 

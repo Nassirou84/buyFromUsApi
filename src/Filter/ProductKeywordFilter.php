@@ -16,7 +16,8 @@ final class ProductKeywordFilter implements FilterInterface
 {
     private const PARAMETER_NAME = 'keyword';
 
-    private const SEARCHED_PROPERTIES = ['uid', 'brand', 'title', 'seller'];
+    // keywordsSearch: the product's tags (Product::$keywords), lowercased.
+    private const SEARCHED_PROPERTIES = ['uid', 'brand', 'title', 'seller', 'keywordsSearch'];
 
     public function apply(QueryBuilder $queryBuilder, QueryNameGeneratorInterface $queryNameGenerator, string $resourceClass, ?Operation $operation = null, array $context = []): void
     {
