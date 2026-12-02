@@ -26,6 +26,12 @@ framework:
                 adapter: cache.adapter.redis
                 tags: true
                 default_lifetime: 3600
+            # Related items of a product (title, slug, cover image, actualPrice). Kept a week;
+            # tagged per product so RalatedProductService::invalidate() can clear one product early.
+            related_products.cache:
+                adapter: cache.adapter.redis
+                tags: true
+                default_lifetime: 604800
             # Dedicated pool for every rate limiter / throttle (symfony/rate-limiter
             # factories, login_throttling, and the custom throttle services). Isolated
             # so counters can be flushed without touching the rest of the app cache.
@@ -46,6 +52,9 @@ when@test:
                 product_search.cache:
                     adapter: cache.adapter.array
                 product_ratings.cache:
+                    adapter: cache.adapter.array
+                    tags: true
+                related_products.cache:
                     adapter: cache.adapter.array
                     tags: true
                 rate_limiter.cache:

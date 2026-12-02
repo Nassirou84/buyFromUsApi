@@ -95,14 +95,15 @@ class GuestBasketService
 
   /**
    * @param array<string, mixed>|null $variant
+   * @param string|null $size canonical size (Product::resolveSize()), null for products not sold by size
    */
-  public function addToBasket(Product $product, ?string $basketUid, int $quantity = 1, ?array $variant = null): BasketItem
+  public function addToBasket(Product $product, ?string $basketUid, int $quantity = 1, ?array $variant = null, bool $isFromRelated = false, ?string $size = null): BasketItem
   {
     $basket = $this->retrieveBasket($basketUid);
 
     $existingItem = null;
     foreach ($this->basketItemRepository->findBy(['basket' => $basket, 'product' => $product]) as $candidate) {
-      if ($candidate->isSameVariant($variant)) {
+      if ($candidate->isSameLine($variant, $size)) {
         $existingItem = $candidate;
         break;
       }
@@ -119,9 +120,12 @@ class GuestBasketService
     $basketItem = new BasketItem();
     $basketItem->setProduct($product);
     $basketItem->setVariant($variant);
+    $basketItem->setSize($size);
     $basketItem->setPriceAtAdd($product->getActualPriceForVariant($variant));
     $basketItem->setBasket($basket);
     $basketItem->setQuantity($quantity);
+    // An existing item keeps its origin; only a new line records where it came from
+    $basketItem->setIsFromRelated($isFromRelated);
     $this->entityManager->persist($basketItem);
     $this->entityManager->flush();
 
@@ -177,18 +181,23 @@ class GuestBasketService
     }
     $guestBasket = $this->retrieveBasket($guestBasketUid);
 
-    $userBasketItemsByProduct = [];
-    foreach ($userBasket->getBasketItems() as $item) {
-      $userBasketItemsByProduct[$item->getProduct()->getId()] = $item;
-    }
+    $userBasketItems = $userBasket->getBasketItems()->toArray();
 
     $guestItems = $guestBasket->getBasketItems()->toArray();
 
     foreach ($guestItems as $guestItem) {
       $productId = $guestItem->getProduct()->getId();
 
-      if (isset($userBasketItemsByProduct[$productId])) {
-        $existingItem = $userBasketItemsByProduct[$productId];
+      // Same line = same product, variant and size; a shirt in M and in L stay two lines.
+      $existingItem = null;
+      foreach ($userBasketItems as $userItem) {
+        if ($userItem->getProduct()->getId() === $productId && $userItem->isSameLine($guestItem->getVariant(), $guestItem->getSize())) {
+          $existingItem = $userItem;
+          break;
+        }
+      }
+
+      if (null !== $existingItem) {
         $newQuantity = max($existingItem->getQuantity(), $guestItem->getQuantity());
         $existingItem->setQuantity($newQuantity);
 

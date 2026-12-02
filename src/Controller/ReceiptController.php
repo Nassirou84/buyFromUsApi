@@ -71,7 +71,7 @@ final class ReceiptController extends AbstractController
                 'qty' => $item->getQuantity(),
                 'unit_price' => $item->getUnitPrice(),
                 'sku' => 'PR-' . $item->getProduct()->getId(),
-                'variant' => $item->getVariantLabel(),
+                'variant' => $item->getVariantAndSizeLabel(),
             ];
             $subtotal += $item->getUnitPrice() * $item->getQuantity();
         }

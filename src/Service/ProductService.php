@@ -305,6 +305,16 @@ class ProductService
         if (array_key_exists('sellerChoice', $data)) {
             $product->setSellerChoice(filter_var($data['sellerChoice'], FILTER_VALIDATE_BOOLEAN));
         }
+        if (array_key_exists('showConditionChart', $data)) {
+            $product->setShowConditionChart(filter_var($data['showConditionChart'], FILTER_VALIDATE_BOOLEAN));
+        }
+        // Size selection; assertValid() rejects an unknown sizeType or sizeSupport without one.
+        if (array_key_exists('sizeSupport', $data)) {
+            $product->setSizeSupport(filter_var($data['sizeSupport'], FILTER_VALIDATE_BOOLEAN));
+        }
+        if (array_key_exists('sizeType', $data)) {
+            $product->setSizeType(null === $data['sizeType'] || '' === $data['sizeType'] ? null : (string) $data['sizeType']);
+        }
         if (array_key_exists('overallRating', $data)) {
             $product->setOverallRating(null === $data['overallRating'] || '' === $data['overallRating'] ? null : (float) $data['overallRating']);
         }

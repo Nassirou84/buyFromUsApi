@@ -88,6 +88,17 @@ final class PaystackPaymentController extends AbstractController
             return new JsonResponse(['success' => false, 'message' => 'basket_not_found'], 404);
         }
 
+        // Every line of a product sold by size needs one (items moved from the wishlist, or added before the
+        // admin enabled size support, may not): the storefront fixes them via /api/basket/update-size/{id}.
+        $missingSize = $basket->getItemsMissingSize();
+        if ([] !== $missingSize) {
+            return new JsonResponse([
+                'success' => false,
+                'message' => 'size_required',
+                'basketItemIds' => array_map(static fn ($item) => $item->getId(), $missingSize),
+            ], 400);
+        }
+
         // Idempotency lock, fast path: a previous attempt with this key already
         // produced an order. Resume it instead of creating a second one / charging
         // again. Covers a retried request, a double-submit and a page refresh.

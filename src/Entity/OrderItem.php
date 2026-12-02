@@ -82,6 +82,13 @@ class OrderItem
     #[Groups(['order:read', 'product_return:read', 'assignDelivery:driver'])]
     private ?string $productSerialNumber = null;
 
+    /**
+     * Size picked by the customer, copied from the basket item at checkout (null when the product isn't sold by size).
+     */
+    #[ORM\Column(length: 20, nullable: true)]
+    #[Groups(['order:read', 'product_return:read', 'assignDelivery:driver'])]
+    private ?string $size = null;
+
     public function __construct()
     {
         $this->createdAt = new DateTime();
@@ -200,6 +207,26 @@ class OrderItem
     public function getVariantLabel(): ?string
     {
         return Product::getVariantLabel($this->variant);
+    }
+
+    public function getSize(): ?string
+    {
+        return $this->size;
+    }
+
+    public function setSize(?string $size): static
+    {
+        $this->size = $size;
+
+        return $this;
+    }
+
+    /**
+     * Variant and size as one human-readable label (e.g. "Red · Taille M"), or null when neither is set.
+     */
+    public function getVariantAndSizeLabel(): ?string
+    {
+        return Product::getVariantAndSizeLabel($this->variant, $this->size);
     }
 
     public function getProductSerialNumber(): ?string

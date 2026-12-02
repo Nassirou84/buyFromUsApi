@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Controller;
 
 use App\Entity\Basket;
+use App\Entity\BasketItem;
 use App\Entity\Category;
 use App\Entity\Product;
+use App\Entity\RelatedProduct;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -99,12 +101,71 @@ final class GuestBasketAddTest extends WebTestCase
         self::assertSame(0, $this->em->getRepository(Basket::class)->count([]));
     }
 
-    private function add(): void
+    public function testItemAddedFromRelatedModalIsFlagged(): void
+    {
+        $this->add(['isFromRelated' => true]);
+        self::assertResponseIsSuccessful();
+
+        $body = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertTrue($body['basketItem']['isFromRelated'] ?? null, 'the flag is returned as isFromRelated');
+
+        $this->em->clear();
+        $item = $this->em->getRepository(BasketItem::class)->findOneBy([]);
+        self::assertNotNull($item);
+        self::assertTrue($item->isFromRelated(), 'the flag is persisted');
+    }
+
+    public function testPlainAddIsNotFlagged(): void
+    {
+        $this->add(['isFromRelated' => 'yes']); // only a real boolean true counts
+        self::assertResponseIsSuccessful();
+
+        $body = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertFalse($body['basketItem']['isFromRelated'] ?? null);
+
+        $this->em->clear();
+        self::assertFalse($this->em->getRepository(BasketItem::class)->findOneBy([])?->isFromRelated());
+    }
+
+    public function testGuestAddReturnsTheRelatedItems(): void
+    {
+        $product = $this->em->getRepository(Product::class)->find($this->productId);
+        $related = (new Product())
+            ->setTitle('Related')
+            ->setSeller('amazon')
+            ->setBrand('TestBrand')
+            ->setUsdPrice(5.0)
+            ->setFullPrice(500.0)
+            ->setIsAvailable(true)
+            ->setProductCondition('new')
+            ->setCategory($product->getCategory())
+            ->setUid('P-RELATED');
+        $this->em->persist($related);
+        $this->em->persist((new RelatedProduct())
+            ->setProduct($product)
+            ->setRelated($related)
+            ->setRelationType(RelatedProduct::RELATION_TYPE_COMPLEMENTARY)
+            ->setCreatedAt(new \DateTime()));
+        $this->em->flush();
+
+        $this->add();
+        self::assertResponseIsSuccessful();
+
+        $body = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertCount(1, $body['relatedItems'] ?? []);
+        self::assertSame('P-RELATED', $body['relatedItems'][0]['uid']);
+        self::assertSame(RelatedProduct::RELATION_TYPE_COMPLEMENTARY, $body['relatedItems'][0]['relationType']);
+    }
+
+    /**
+     * @param array<string, mixed> $extra
+     */
+    private function add(array $extra = []): void
     {
         $this->client->request('POST', '/api/basket/add', server: ['CONTENT_TYPE' => 'application/json'], content: (string) json_encode([
             'productId' => $this->productId,
             'quantity' => 1,
-        ]));
+        ] + $extra));
     }
 
     private function itemCount(string $basketUid): int

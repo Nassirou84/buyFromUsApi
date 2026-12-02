@@ -4,13 +4,20 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use Symfony\AI\Platform\Message\Content\Image;
 use Symfony\AI\Platform\Message\Message;
 use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\PlatformInterface;
+use Symfony\AI\Platform\Result\BinaryResult;
+use Symfony\AI\Platform\Result\MultiPartResult;
+use Symfony\AI\Platform\Result\TextResult;
 
 class GeminiService
 {
   private const MODEL = 'gemini-3.5-flash-lite';
+  private const IMAGE_MODEL = 'gemini-3.1-flash-image';
+
+  public const IMAGE_ASPECT_RATIOS = ['1:1', '3:4', '4:3', '9:16', '16:9'];
 
   public function __construct(
     private PlatformInterface $platform
@@ -130,6 +137,47 @@ TEXT;
     $raw = $this->platform->invoke(self::MODEL, $messages)->getResult()->getContent();
 
     return $this->decodeJson($raw);
+  }
+
+  /**
+   * Generates a product image from a prompt, optionally guided by reference images (for example the
+   * product's current photos, to keep the same item in a new setting).
+   *
+   * @param list<Image> $references
+   *
+   * @return array{images: list<array{mimeType: string, data: string}>, text: string|null} base64 image data
+   */
+  public function generateImage(string $prompt, array $references = [], ?string $aspectRatio = null): array
+  {
+    $instruction = 'Create a high-quality e-commerce product image. Keep the product itself accurate and realistic; '
+      . 'do not add text, watermarks or logos unless asked.';
+    if ([] !== $references) {
+      $instruction .= ' The attached images show the product: keep its exact shape, colours and details.';
+    }
+
+    $messages = new MessageBag(
+      Message::ofUser($instruction . "\n\n" . $prompt, ...$references),
+    );
+
+    $options = ['responseModalities' => ['TEXT', 'IMAGE']];
+    if (null !== $aspectRatio && \in_array($aspectRatio, self::IMAGE_ASPECT_RATIOS, true)) {
+      $options['imageConfig'] = ['aspectRatio' => $aspectRatio];
+    }
+
+    $result = $this->platform->invoke(self::IMAGE_MODEL, $messages, $options)->getResult();
+    $parts = $result instanceof MultiPartResult ? $result->getContent() : [$result];
+
+    $images = [];
+    $text = [];
+    foreach ($parts as $part) {
+      if ($part instanceof BinaryResult) {
+        $images[] = ['mimeType' => $part->getMimeType() ?? 'image/png', 'data' => $part->toBase64()];
+      } elseif ($part instanceof TextResult) {
+        $text[] = $part->getContent();
+      }
+    }
+
+    return ['images' => $images, 'text' => [] === $text ? null : trim(implode("\n", $text))];
   }
 
   /**

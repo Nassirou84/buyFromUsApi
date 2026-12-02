@@ -47,11 +47,21 @@ class BasketItem implements \JsonSerializable
     #[ORM\Column]
     private ?int $quantity = null;
 
+    #[ORM\Column(nullable: true)]
+    private ?bool $isFromRelated = null;
+
+    /**
+     * Size picked by the customer (canonical value from Product::getSizeOptions()), null for products not sold by size.
+     */
+    #[ORM\Column(length: 20, nullable: true)]
+    private ?string $size = null;
+
     public function __construct()
     {
         $this->createdAt = new DateTime();
         $this->priceDropNotifiedAt = new DateTime();
         $this->quantity = 1;
+        $this->isFromRelated = false;
     }
 
     public function setId(?int $id): static
@@ -128,6 +138,36 @@ class BasketItem implements \JsonSerializable
             : mb_strtolower($label) === mb_strtolower($other);
     }
 
+    /**
+     * Whether this item is the same basket line as the given variant + size (same product assumed).
+     *
+     * @param array<string, mixed>|null $variant
+     */
+    public function isSameLine(?array $variant, ?string $size): bool
+    {
+        return $this->isSameVariant($variant) && $this->size === $size;
+    }
+
+    public function getSize(): ?string
+    {
+        return $this->size;
+    }
+
+    public function setSize(?string $size): static
+    {
+        $this->size = $size;
+
+        return $this;
+    }
+
+    /**
+     * Variant and size as one human-readable label (e.g. "Red · Taille M"), or null when neither is set.
+     */
+    public function getVariantAndSizeLabel(): ?string
+    {
+        return Product::getVariantAndSizeLabel($this->variant, $this->size);
+    }
+
     public function getPriceDropNotifiedAt(): ?DateTime
     {
         return $this->priceDropNotifiedAt;
@@ -191,10 +231,24 @@ class BasketItem implements \JsonSerializable
             'createdAt' => $this->createdAt?->format(\DateTimeInterface::ATOM),
             'priceAtAdd' => $this->priceAtAdd,
             'variant' => $this->variant,
+            'size' => $this->size,
             'priceDropNotifiedAt' => $this->priceDropNotifiedAt?->format(\DateTimeInterface::ATOM),
             'product' => $this->product,
             'basket' => $this->basket?->getUid(),
             'quantity' => $this->quantity,
+            'isFromRelated' => (bool) $this->isFromRelated,
         ];
+    }
+
+    public function isFromRelated(): ?bool
+    {
+        return $this->isFromRelated;
+    }
+
+    public function setIsFromRelated(?bool $isFromRelated): static
+    {
+        $this->isFromRelated = $isFromRelated;
+
+        return $this;
     }
 }

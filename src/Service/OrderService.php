@@ -269,6 +269,7 @@ final class OrderService
                 $orderItem->setQuantity($item->getQuantity());
                 $orderItem->setUnitPrice($item->getUnitPrice());
                 $orderItem->setVariant($item->getVariant());
+                $orderItem->setSize($item->getSize());
                 $orderItem->setStatus(OrderItem::STATUS_PENDING);
                 $this->entityManager->persist($orderItem);
                 // Keep the inverse side in sync so $order->getProducts() is populated in
@@ -471,12 +472,13 @@ final class OrderService
             $orderItem->setQuantity($item->getQuantity());
             $orderItem->setUnitPrice($item->getUnitPrice());
             $orderItem->setVariant($item->getVariant());
+            $orderItem->setSize($item->getSize());
             $orderItem->setStatus(OrderItem::STATUS_PENDING);
             $this->entityManager->persist($orderItem);
             $orderItems[] = [
                 'IMAGE_URL' => $this->resolveItemImageUrl($product, $item->getVariant()),
                 'NAME' => $product->getTitle(),
-                'VARIANT' => $item->getVariantLabel(),
+                'VARIANT' => $item->getVariantAndSizeLabel(),
                 'QUANTITY' => $item->getQuantity(),
                 'PRICE' => $item->getUnitPrice(),
                 'SKU' => 'PR-' . $product->getId(),
@@ -581,7 +583,7 @@ final class OrderService
             $items[] = [
                 'IMAGE_URL' => $this->resolveItemImageUrl($product, $item->getVariant()),
                 'NAME' => $product?->getTitle(),
-                'VARIANT' => $item->getVariantLabel(),
+                'VARIANT' => $item->getVariantAndSizeLabel(),
                 'QUANTITY' => $item->getQuantity(),
                 'PRICE' => $item->getUnitPrice(),
                 'SKU' => 'PR-' . $product?->getUid(),

@@ -75,7 +75,7 @@ final class ProductReturnController extends AbstractController
                 'title' => $orderItem?->getProduct()?->getTitle() ?? '',
                 // Prefer the selected variant's image so the thumbnail matches what was bought.
                 'image' => $variantImage ?? $orderItem?->getProduct()?->getCoverImage() ?? '',
-                'variant' => $orderItem?->getVariantLabel() ?? '',
+                'variant' => $orderItem?->getVariantAndSizeLabel() ?? '',
                 'quantity' => (int) $returnItem->getQuantity(),
                 'reason' => (string) $returnItem->getReason(),
             ];
