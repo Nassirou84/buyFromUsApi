@@ -32,6 +32,9 @@ framework:
             'App\Message\WelcomeMessage': async_default
             'App\Message\NewProductAddedMessage': async_priority_high
             'App\Message\RefundNotificationMessage': async_priority_high
+            # Elasticsearch product index (see ProductSearchIndexListener)
+            'App\Message\IndexProductMessage': async_default
+            'App\Message\RemoveProductFromIndexMessage': async_default
 
 # when@test:
 #    framework:

@@ -38,7 +38,8 @@ class ProductRepository extends ServiceEntityRepository
     }
 
     /**
-     * Products whose title contains the (already lower-cased) text, the ones that start with it first, then the newest.
+     * Products whose title or keywords (tags) contain the (already lower-cased) text: titles starting with it first,
+     * then titles containing it, then tag-only matches, each the newest first.
      * May contain several rows with the same title (the same product from several sellers): callers de-duplicate.
      *
      * @return list<array{id: int, title: string, slug: ?string, productCondition: ?string}>
@@ -47,8 +48,9 @@ class ProductRepository extends ServiceEntityRepository
     {
         return $this->createQueryBuilder('p')
             ->select('p.id', 'p.title', 'p.slug', 'p.productCondition')
-            ->addSelect('CASE WHEN LOWER(p.title) LIKE :prefix THEN 0 ELSE 1 END AS HIDDEN startsWith')
-            ->andWhere('LOWER(p.title) LIKE :contains')
+            // Titles starting with the text first, then titles containing it, then products only tagged with it.
+            ->addSelect('CASE WHEN LOWER(p.title) LIKE :prefix THEN 0 WHEN LOWER(p.title) LIKE :contains THEN 1 ELSE 2 END AS HIDDEN startsWith')
+            ->andWhere('LOWER(p.title) LIKE :contains OR p.keywordsSearch LIKE :contains')
             ->setParameter('prefix', self::escapeLike($text) . '%')
             ->setParameter('contains', '%' . self::escapeLike($text) . '%')
             ->orderBy('startsWith', 'ASC')
@@ -104,6 +106,34 @@ class ProductRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleScalarResult();
     }
+
+    /**
+     * Uids of the products in any of these categories or subcategories.
+     *
+     * @param list<int> $categoryIds
+     * @param list<int> $subcategoryIds
+     *
+     * @return list<string>
+     */
+    public function findUidsInCategories(array $categoryIds, array $subcategoryIds): array
+    {
+        if ([] === $categoryIds && [] === $subcategoryIds) {
+            return [];
+        }
+        $qb = $this->createQueryBuilder('p')->select('p.uid')->andWhere('p.uid IS NOT NULL');
+        $or = $qb->expr()->orX();
+        if ([] !== $categoryIds) {
+            $or->add('IDENTITY(p.category) IN (:categories)');
+            $qb->setParameter('categories', $categoryIds);
+        }
+        if ([] !== $subcategoryIds) {
+            $or->add('IDENTITY(p.subcategory) IN (:subcategories)');
+            $qb->setParameter('subcategories', $subcategoryIds);
+        }
+
+        return $qb->andWhere($or)->getQuery()->getSingleColumnResult();
+    }
+
     //    /**
     //     * @return Product[] Returns an array of Product objects
     //     */

@@ -12,6 +12,7 @@ use App\Repository\WishlistRepository;
 use App\Service\BasketService;
 use App\Service\GuestBasketService;
 use App\Service\WishlistService;
+use App\Service\RelatedProductService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -30,6 +31,7 @@ final class BasketController extends AbstractController
         ProductRepository $productRepository,
         GuestBasketService $guestBasketService,
         RateLimiterFactoryInterface $guestBasketCreateLimiter,
+        RelatedProductService $relatedProductService,
     ): JsonResponse {
         $user = $this->getUser();
         $params = json_decode($request->getContent(), true);
@@ -52,7 +54,20 @@ final class BasketController extends AbstractController
                 return $this->json(['success' => false, 'error' => 'Variante invalide.'], 400);
             }
         }
+        // Products the admin marked as sold by size need one of their sizeOptions; any other product ignores it.
+        $size = null;
+        if ($product->requiresSize()) {
+            if (null === ($params['size'] ?? null) || '' === $params['size']) {
+                return $this->json(['success' => false, 'error' => 'Veuillez choisir une taille.', 'code' => 'size_required'], 400);
+            }
+            $size = $product->resolveSize($params['size']);
+            if (null === $size) {
+                return $this->json(['success' => false, 'error' => 'Taille invalide.', 'code' => 'size_invalid'], 400);
+            }
+        }
         $quantity = $params['quantity'] ?? 1;
+        // Set by the storefront when the product is added from the "often bought together" modal
+        $isFromRelated = true === ($params['isFromRelated'] ?? false);
         if (!$user instanceof \App\Entity\User) {
             // First add from a browser with no basket yet (or a stale cookie): create
             // the basket here and hand its cookie back, or the item would be lost.
@@ -66,8 +81,13 @@ final class BasketController extends AbstractController
                 $basket = $guestBasketService->createBasket();
             }
 
-            $basketItem = $guestBasketService->addToBasket($product, $basket->getUid(), $quantity, $variant);
-            $response = $this->json(['success' => true, 'message' => 'Ajouté au panier', 'basketItem' => $basketItem], 200, [], ['groups' => ['basket:read']]);
+            $basketItem = $guestBasketService->addToBasket($product, $basket->getUid(), $quantity, $variant, $isFromRelated, $size);
+            $response = $this->json([
+                'success' => true,
+                'message' => 'Ajouté au panier',
+                'basketItem' => $basketItem,
+                'relatedItems' => $relatedProductService->getRelatedProducts($product),
+            ], 200, [], ['groups' => ['basket:read']]);
             if ($isNewBasket) {
                 $response->headers->setCookie($guestBasketService->createCookie($basket->getUid()));
             }
@@ -75,9 +95,16 @@ final class BasketController extends AbstractController
             return $response;
         }
 
-        $basketItem = $basketService->addToBasket($user, $product, $quantity, $variant);
+        $basketItem = $basketService->addToBasket($user, $product, $quantity, $variant, $isFromRelated, $size);
 
-        return $this->json(['success' => true, 'message' => 'Ajouté au panier', 'basketItem' => $basketItem], 200, [], ['groups' => ['basket:read']]);
+        $relatedItems = $relatedProductService->getRelatedProducts($product);
+
+        return $this->json([
+            'success' => true,
+            'message' => 'Ajouté au panier',
+            'basketItem' => $basketItem,
+            'relatedItems' => $relatedItems,
+        ], 200, [], ['groups' => ['basket:read']]);
     }
 
     #[Route('/merge-guest-basket', name: 'app_merge_guest_basket', methods: ['POST'])]
@@ -169,6 +196,42 @@ final class BasketController extends AbstractController
         $basketItem = $basketService->updateBasketItemQuantity($user, $basketItem, $newQuantity);
 
         return $this->json(['success' => true, 'message' => 'Quantité mise à jour', 'newQuantity' => $basketItem->getQuantity()], 200);
+    }
+
+    /**
+     * Access: the owner of the basket holding the item (logged-in user's basket, or the guest basket from the cookie).
+     */
+    #[Route('/update-size/{basketItemId}', name: 'app_update_basket_item_size', methods: ['POST'])]
+    public function updateBasketItemSize(
+        int $basketItemId,
+        BasketItemRepository $basketItemRepository,
+        Request $request,
+        BasketService $basketService,
+        GuestBasketService $guestBasketService,
+    ): JsonResponse {
+        $user = $this->getUser();
+        $basket = $user instanceof \App\Entity\User
+            ? $user->getBasket()
+            : $guestBasketService->findBasket($request->cookies->get(GuestBasketService::COOKIE_NAME));
+
+        $basketItem = $basketItemRepository->find($basketItemId);
+        if (null === $basket || null === $basketItem || $basketItem->getBasket() !== $basket) {
+            return $this->json(['success' => false, 'error' => 'Élément du panier non trouvé.'], 404);
+        }
+
+        $product = $basketItem->getProduct();
+        if (null === $product || !$product->requiresSize()) {
+            return $this->json(['success' => false, 'error' => 'Ce produit ne se vend pas par taille.', 'code' => 'size_not_supported'], 400);
+        }
+        $params = json_decode($request->getContent(), true);
+        $size = $product->resolveSize(is_array($params) ? ($params['size'] ?? null) : null);
+        if (null === $size) {
+            return $this->json(['success' => false, 'error' => 'Taille invalide.', 'code' => 'size_invalid'], 400);
+        }
+
+        $basketItem = $basketService->changeBasketItemSize($basket, $basketItem, $size);
+
+        return $this->json(['success' => true, 'message' => 'Taille mise à jour', 'basketItem' => $basketItem], 200, [], ['groups' => ['basket:read']]);
     }
 
     #[Route('/clear', name: 'app_clear_basket', methods: ['POST'])]

@@ -12,8 +12,11 @@ use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Throwable;
 
+use function filter_var;
 use function is_array;
 use function is_string;
+
+use const FILTER_VALIDATE_BOOLEAN;
 
 /**
  * Single place where a successful Paystack transaction is turned into a confirmed
@@ -35,7 +38,7 @@ final class PaymentFinalizationService
      */
     private const AMOUNT_TOLERANCE_SUBUNIT = 1;
 
-    public const STORE_CREDIT_PROVIDER = 'store_credit';
+    public const STORE_CREDIT_PROVIDER = Payment::PAYMENT_METHOD_STORE_CREDIT;
 
     public function __construct(
         private readonly OrderRepository $orderRepository,
@@ -140,7 +143,7 @@ final class PaymentFinalizationService
         // stranger's account. Cards only: mobile money has no reusable charge
         // token, so there is nothing worth saving (createFromAuthorization
         // enforces that too).
-        $saveCard = (bool) ($metadata['save_card'] ?? false);
+        $saveCard = self::wantsCardSaved($metadata);
         $authorization = $txData['authorization'] ?? null;
         $customer = $order->getCustomer();
         if ($saveCard && null !== $customer && is_array($authorization)) {
@@ -236,6 +239,19 @@ final class PaymentFinalizationService
     /**
      * @param array<string, mixed> $txData
      */
+    /**
+     * Whether the customer ticked "save my card" (metadata.save_card set at
+     * initialize). Paystack hands metadata back with false as the STRING "false"
+     * (true stays a boolean), and (bool) "false" is true, so a plain cast saved the
+     * card of customers who had not opted in. Anything not clearly true is false.
+     *
+     * @param array<string, mixed> $metadata
+     */
+    public static function wantsCardSaved(array $metadata): bool
+    {
+        return filter_var($metadata['save_card'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    }
+
     private function buildPayment(array $txData, string $reference, Order $order): Payment
     {
         $authorization = $txData['authorization'] ?? null;

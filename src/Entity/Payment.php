@@ -24,6 +24,8 @@ class Payment
     // Payment methods
     const PAYMENT_METHOD_CARD = 'card';
     const PAYMENT_METHOD_MOBILE_MONEY = 'mobile_money';
+    // Share of an order paid with the customer's store credit (no gateway involved).
+    const PAYMENT_METHOD_STORE_CREDIT = 'store_credit';
 
     #[ORM\Id]
     #[ORM\GeneratedValue]

@@ -74,7 +74,8 @@ final class PaystackPaymentController extends AbstractController
             'shippingAddress' => $shippingAddress,
             // Cards only: mobile money carries no reusable charge token, so there
             // is nothing to save for future purchases.
-            'saveCard' => (bool) ($data['saveCard'] ?? false),
+            // filter_var, not (bool): a client sending "false" must not opt in.
+            'saveCard' => filter_var($data['saveCard'] ?? false, FILTER_VALIDATE_BOOLEAN),
         ];
 
         $basket = $this->basketRepository->findOneBy(['uid' => $basketUid]);
@@ -85,6 +86,17 @@ final class PaystackPaymentController extends AbstractController
         $currentUser = $this->tokenStorage->getToken()?->getUser();
         if ($basket->getUser() && $basket->getUser() !== $currentUser) {
             return new JsonResponse(['success' => false, 'message' => 'basket_not_found'], 404);
+        }
+
+        // Every line of a product sold by size needs one (items moved from the wishlist, or added before the
+        // admin enabled size support, may not): the storefront fixes them via /api/basket/update-size/{id}.
+        $missingSize = $basket->getItemsMissingSize();
+        if ([] !== $missingSize) {
+            return new JsonResponse([
+                'success' => false,
+                'message' => 'size_required',
+                'basketItemIds' => array_map(static fn ($item) => $item->getId(), $missingSize),
+            ], 400);
         }
 
         // Idempotency lock, fast path: a previous attempt with this key already

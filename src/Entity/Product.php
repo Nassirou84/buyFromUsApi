@@ -8,10 +8,12 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
+use App\Enumeration\SizeTypeEnum;
 use App\Filter\ProductKeywordFilter;
 use App\Filter\ProductNewArrivalsFilter;
 use App\Filter\ProductPriceRangeFilter;
 use App\Repository\ProductRepository;
+use App\Service\KeywordNormalizer;
 use App\Service\PriceCalculator;
 use App\State\ProductStateProcessor;
 use Doctrine\Common\Collections\ArrayCollection;
@@ -21,6 +23,7 @@ use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Groups;
 use Symfony\Component\Serializer\Attribute\SerializedName;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
 #[ApiResource(
     operations: [
@@ -219,13 +222,56 @@ class Product
     #[Groups(['product:read:details', 'product:read'])]
     private ?bool $sellerChoice = null;
 
+    /**
+     * Set by the admin: the storefront shows the product condition chart on the product page.
+     */
     #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:details', 'product:read'])]
+    private ?bool $showConditionChart = null;
+
+    /**
+     * Set by the admin: the customer must pick a size (of type $sizeType) to add this product to the basket.
+     */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:details', 'product:read', 'basket:read', 'order:read'])]
+    private ?bool $sizeSupport = null;
+
+    /**
+     * One of SizeTypeEnum's values; required when $sizeSupport is on.
+     */
+    #[ORM\Column(length: 20, nullable: true)]
+    #[Assert\Choice(callback: [SizeTypeEnum::class, 'values'])]
+    #[Groups(['product:read:details', 'product:read', 'basket:read', 'order:read'])]
+    private ?string $sizeType = null;
+
+    /**
+     * Keywords (tags) of the product. A new product starts with its subcategory's keywords; the admin removes or
+     * adds some. Cleaned by KeywordNormalizer.
+     *
+     * @var list<string>|null
+     */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    #[Groups(['product:read:details', 'product:read'])]
+    // @phpstan-ignore property.unusedType (rows saved before this column existed load NULL)
+    private ?array $keywords = [];
+
+    /**
+     * Lowercase copy of $keywords ("mini pc | gaming pc"), kept by setKeywords() for the catalog search: the JSON
+     * column escapes accents ("\u00e9") on SQLite and MariaDB, so LIKE cannot search it. Never serialized.
+     */
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $keywordsSearch = null;
+
+    #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:details', 'product:read'])]
     private ?int $numberOfView = null;
 
     #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:details', 'product:read'])]
     private ?int $numberOfReturn = null;
 
     #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:details', 'product:read'])]
     private ?int $numberOfOrder = null;
 
     /**
@@ -235,10 +281,25 @@ class Product
     private Collection $ratings;
 
     #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:details', 'product:read'])]
     private ?int $productRate = null;
 
     #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:details', 'product:read'])]
     private ?int $totalRates = null;
+
+    /**
+     * @var Collection<int, RelatedProduct>
+     */
+    #[ORM\OneToMany(targetEntity: RelatedProduct::class, mappedBy: 'product', orphanRemoval: true)]
+    private Collection $relatedProducts;
+
+    /**
+     * @var Collection<int, CarCompatibility>
+     */
+    #[ORM\OneToMany(targetEntity: CarCompatibility::class, mappedBy: 'product', orphanRemoval: true)]
+    #[Groups(['product:read:details', 'product:read'])]
+    private Collection $carCompatibilities;
 
 
 
@@ -252,7 +313,11 @@ class Product
         $this->acceptReturn = false;
         $this->primeDelivery = false;
         $this->sellerChoice = false;
+        $this->sizeSupport = false;
+        $this->showConditionChart = false;
         $this->ratings = new ArrayCollection();
+        $this->relatedProducts = new ArrayCollection();
+        $this->carCompatibilities = new ArrayCollection();
     }
 
     public function getId(): ?int
@@ -577,6 +642,21 @@ class Product
     }
 
     /**
+     * Variant label and picked size as one line for receipts and emails, e.g. "Red · Taille M".
+     *
+     * @param array<string, mixed>|null $variant
+     */
+    public static function getVariantAndSizeLabel(?array $variant, ?string $size): ?string
+    {
+        $parts = array_filter([
+            self::getVariantLabel($variant),
+            null !== $size && '' !== $size ? 'Taille ' . $size : null,
+        ]);
+
+        return [] === $parts ? null : implode(' · ', $parts);
+    }
+
+    /**
      * The stored variant (raw, as saved by the admin) matching the given one by title/name, or null when unknown.
      *
      * @param array<string, mixed>|null $variant
@@ -619,6 +699,103 @@ class Product
         }
 
         return $this->getActualPrice();
+    }
+
+    public function isShowConditionChart(): ?bool
+    {
+        return $this->showConditionChart;
+    }
+
+    public function setShowConditionChart(?bool $showConditionChart): static
+    {
+        $this->showConditionChart = $showConditionChart;
+
+        return $this;
+    }
+
+    public function isSizeSupport(): ?bool
+    {
+        return $this->sizeSupport;
+    }
+
+    public function setSizeSupport(?bool $sizeSupport): static
+    {
+        $this->sizeSupport = $sizeSupport;
+
+        return $this;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getKeywords(): array
+    {
+        return $this->keywords ?? [];
+    }
+
+    /**
+     * @param array<mixed>|null $keywords
+     */
+    public function setKeywords(?array $keywords): static
+    {
+        $this->keywords = KeywordNormalizer::normalize($keywords);
+        $this->keywordsSearch = [] === $this->keywords ? null : mb_strtolower(implode(' | ', $this->keywords));
+
+        return $this;
+    }
+
+    public function getKeywordsSearch(): ?string
+    {
+        return $this->keywordsSearch;
+    }
+
+    public function getSizeType(): ?string
+    {
+        return $this->sizeType;
+    }
+
+    public function setSizeType(?string $sizeType): static
+    {
+        $this->sizeType = $sizeType;
+
+        return $this;
+    }
+
+    /**
+     * Whether a size must be picked for this product (size support on with a known size type).
+     */
+    public function requiresSize(): bool
+    {
+        return true === $this->sizeSupport && null !== SizeTypeEnum::tryFrom((string) $this->sizeType);
+    }
+
+    /**
+     * The sizes the customer can choose from, empty when the product isn't sold by size.
+     *
+     * @return list<string>
+     */
+    #[Groups(['product:read:details', 'product:read'])]
+    public function getSizeOptions(): array
+    {
+        return $this->requiresSize() ? SizeTypeEnum::from((string) $this->sizeType)->sizes() : [];
+    }
+
+    /**
+     * The canonical spelling of a customer-picked size, or null when the product isn't sold by size or the size isn't valid for it.
+     */
+    public function resolveSize(mixed $size): ?string
+    {
+        return $this->requiresSize() ? SizeTypeEnum::from((string) $this->sizeType)->normalizeSize($size) : null;
+    }
+
+    #[Assert\Callback]
+    public function validateSizeSupport(ExecutionContextInterface $context): void
+    {
+        if (true === $this->sizeSupport && null === $this->sizeType) {
+            $context->buildViolation('A size type is required when size support is enabled.')
+                ->atPath('sizeType')
+                ->addViolation();
+        }
     }
 
     public function getSubcategory(): ?Subcategory
@@ -876,6 +1053,66 @@ class Product
     public function setTotalRates(?int $totalRates): static
     {
         $this->totalRates = $totalRates;
+
+        return $this;
+    }
+
+    /**
+     * @return Collection<int, RelatedProduct>
+     */
+    public function getRelatedProducts(): Collection
+    {
+        return $this->relatedProducts;
+    }
+
+    public function addRelatedProduct(RelatedProduct $relatedProduct): static
+    {
+        if (!$this->relatedProducts->contains($relatedProduct)) {
+            $this->relatedProducts->add($relatedProduct);
+            $relatedProduct->setProduct($this);
+        }
+
+        return $this;
+    }
+
+    public function removeRelatedProduct(RelatedProduct $relatedProduct): static
+    {
+        if ($this->relatedProducts->removeElement($relatedProduct)) {
+            // set the owning side to null (unless already changed)
+            if ($relatedProduct->getProduct() === $this) {
+                $relatedProduct->setProduct(null);
+            }
+        }
+
+        return $this;
+    }
+
+    /**
+     * @return Collection<int, CarCompatibility>
+     */
+    public function getCarCompatibilities(): Collection
+    {
+        return $this->carCompatibilities;
+    }
+
+    public function addCarCompatibility(CarCompatibility $carCompatibility): static
+    {
+        if (!$this->carCompatibilities->contains($carCompatibility)) {
+            $this->carCompatibilities->add($carCompatibility);
+            $carCompatibility->setProduct($this);
+        }
+
+        return $this;
+    }
+
+    public function removeCarCompatibility(CarCompatibility $carCompatibility): static
+    {
+        if ($this->carCompatibilities->removeElement($carCompatibility)) {
+            // set the owning side to null (unless already changed)
+            if ($carCompatibility->getProduct() === $this) {
+                $carCompatibility->setProduct(null);
+            }
+        }
 
         return $this;
     }

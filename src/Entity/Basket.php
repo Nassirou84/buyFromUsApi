@@ -136,6 +136,20 @@ class Basket
         return $this->basketItems;
     }
 
+    /**
+     * Lines whose product is sold by size but which have no valid size picked yet (checkout must be refused).
+     *
+     * @return list<BasketItem>
+     */
+    public function getItemsMissingSize(): array
+    {
+        return array_values(array_filter(
+            $this->basketItems->toArray(),
+            static fn (BasketItem $item): bool => true === $item->getProduct()?->requiresSize()
+                && null === $item->getProduct()->resolveSize($item->getSize()),
+        ));
+    }
+
     public function setBasketItems(array $basketItems): static
     {
         $this->basketItems = new ArrayCollection($basketItems);

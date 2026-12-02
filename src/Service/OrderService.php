@@ -269,6 +269,7 @@ final class OrderService
                 $orderItem->setQuantity($item->getQuantity());
                 $orderItem->setUnitPrice($item->getUnitPrice());
                 $orderItem->setVariant($item->getVariant());
+                $orderItem->setSize($item->getSize());
                 $orderItem->setStatus(OrderItem::STATUS_PENDING);
                 $this->entityManager->persist($orderItem);
                 // Keep the inverse side in sync so $order->getProducts() is populated in
@@ -471,12 +472,13 @@ final class OrderService
             $orderItem->setQuantity($item->getQuantity());
             $orderItem->setUnitPrice($item->getUnitPrice());
             $orderItem->setVariant($item->getVariant());
+            $orderItem->setSize($item->getSize());
             $orderItem->setStatus(OrderItem::STATUS_PENDING);
             $this->entityManager->persist($orderItem);
             $orderItems[] = [
                 'IMAGE_URL' => $this->resolveItemImageUrl($product, $item->getVariant()),
                 'NAME' => $product->getTitle(),
-                'VARIANT' => $item->getVariantLabel(),
+                'VARIANT' => $item->getVariantAndSizeLabel(),
                 'QUANTITY' => $item->getQuantity(),
                 'PRICE' => $item->getUnitPrice(),
                 'SKU' => 'PR-' . $product->getId(),
@@ -511,12 +513,12 @@ final class OrderService
 
     public function sendOrderConfirmationMessage(Order $order, Payment $payment, $items, $discountAmount, $totalAmount, $subTotal, $taxAmount, $shippingCost, $shippingAddress, ): void
     {
+        // Payment::paymentMethod holds the Paystack channel for gateway payments.
         $paymentType = match ($payment->getPaymentMethod()) {
-            'cod' => 'Cash à la livraison',
-            'credit_card' => 'Carte de Crédit',
-            'wave-money' => 'Wave',
-            'store_credit' => 'Crédit boutique',
-            default => 'Unknown',
+            Payment::PAYMENT_METHOD_CARD => 'Carte bancaire',
+            Payment::PAYMENT_METHOD_MOBILE_MONEY => 'Mobile Money',
+            Payment::PAYMENT_METHOD_STORE_CREDIT => 'Crédit boutique',
+            default => 'Autre',
         };
 
         $this->messageBusInterface->dispatch(
@@ -581,10 +583,10 @@ final class OrderService
             $items[] = [
                 'IMAGE_URL' => $this->resolveItemImageUrl($product, $item->getVariant()),
                 'NAME' => $product?->getTitle(),
-                'VARIANT' => $item->getVariantLabel(),
+                'VARIANT' => $item->getVariantAndSizeLabel(),
                 'QUANTITY' => $item->getQuantity(),
                 'PRICE' => $item->getUnitPrice(),
-                'SKU' => 'PR-' . $product?->getId(),
+                'SKU' => 'PR-' . $product?->getUid(),
             ];
             $subTotal += $item->getUnitPrice() * $item->getQuantity();
         }

@@ -1,5 +1,5 @@
-# `docker compose up -d`               -> RabbitMQ + Redis (use with `symfony server:start`)
-# `docker compose --profile app up -d` -> RabbitMQ + Redis + MySQL + API (https://localhost:8000) + Messenger worker
+# `docker compose up -d`               -> RabbitMQ + Redis + Elasticsearch (use with `symfony server:start`)
+# `docker compose --profile app up -d` -> RabbitMQ + Redis + Elasticsearch + MySQL + API (https://localhost:8000) + Messenger worker
 
 x-app: &app
   build:
@@ -23,6 +23,7 @@ x-app: &app
     RABBITMQ_USER: reitos
     RABBITMQ_PASSWORD: reitos
     RABBITMQ_VHOST: /
+    ELASTICSEARCH_URL: http://elasticsearch:9200
     SYMFONY_TRUSTED_PROXIES: private_ranges # app sits behind the Caddy TLS proxy
   volumes:
     - ./config/jwt:/var/www/html/config/jwt:ro
@@ -33,6 +34,8 @@ x-app: &app
     rabbitmq:
       condition: service_healthy
     redis:
+      condition: service_healthy
+    elasticsearch:
       condition: service_healthy
 
 services:
@@ -136,7 +139,26 @@ services:
       timeout: 5s
       retries: 3
 
+  # Product search index. Local only: security is off, never expose this port publicly.
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    container_name: app_elasticsearch
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -s http://127.0.0.1:9200/_cluster/health | grep -qv '\"status\":\"red\"'" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
 volumes:
+  elasticsearch_data:
   rabbitmq_data:
   redis_data:
   db_data:

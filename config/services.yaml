@@ -22,6 +22,9 @@ parameters:
     website_name: '%env(resolve:WEBSITE_NAME)%'
     website_tagline: '%env(resolve:WEBSITE_TAGLINE)%'
     welcome_email_template_id: '%env(resolve:WELCOME_EMAIL_TEMPLATE_ID)%'
+    elasticsearch_default_index: 'products'
+    # Search: in these categories (titles, case and accents ignored) the product condition is an essential filter.
+    search_condition_categories: ['Electronique', 'Ordinateur']
     
 
 services:
@@ -352,3 +355,14 @@ services:
     # yellowskies/qr-code-bundle registers its generator only as the non-autowired
     # service id "skies_barcode.generator"; alias the class so it can be injected by type.
     Skies\QRcodeBundle\Generator\Generator: '@skies_barcode.generator'
+
+    # Product search index. Empty ELASTICSEARCH_URL = disabled (nothing queued nor sent).
+    App\Service\ElasticsearchService:
+        arguments:
+            $url: '%env(string:default::ELASTICSEARCH_URL)%'
+            $index: '%env(default:elasticsearch_default_index:ELASTICSEARCH_INDEX)%'
+            $apiKey: '%env(string:default::ELASTICSEARCH_API_KEY)%'
+
+    App\Service\ProductSearchService:
+        arguments:
+            $conditionCategories: '%search_condition_categories%'

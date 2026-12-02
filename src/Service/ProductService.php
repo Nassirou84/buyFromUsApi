@@ -17,11 +17,15 @@ use Symfony\Component\String\Slugger\SluggerInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 use Throwable;
 
+use function array_is_list;
 use function array_key_exists;
+use function array_slice;
 use function count;
+use function in_array;
 use function is_array;
 use function is_string;
 
+use const FILTER_NULL_ON_FAILURE;
 use const FILTER_VALIDATE_BOOLEAN;
 use const FILTER_VALIDATE_URL;
 
@@ -85,6 +89,110 @@ class ProductService
         $product->setLatestPrice(round($fullPrice * (1 + $percent / 100), 2));
 
         return $product;
+    }
+
+    /**
+     * Applies a price/availability update sent by the scrapper on update_product_queue.
+     *
+     * Payload: {uid, price, variants, isAvailable} (a positional [uid, price, variants, isAvailable] list is
+     * accepted too). Only the fields that are sent (present and non-null) are updated, nothing else is touched:
+     *  - price:       stored as usdPrice.
+     *  - variants:    merged into the stored variants by title/name: each key sent on a variant is updated,
+     *                 the others are kept. "image" is never overwritten (it holds the admin's bucket image),
+     *                 and variants that are not stored yet are ignored.
+     *  - isAvailable: the product availability.
+     *
+     * @param array<int|string, mixed> $payload
+     *
+     * @return Product|null the updated product, or null when no product has this uid
+     *
+     * @throws InvalidArgumentException when the payload is malformed
+     */
+    public function applyScrapperUpdate(array $payload): ?Product
+    {
+        if (array_is_list($payload)) {
+            $payload = array_combine(
+                ['uid', 'price', 'variants', 'isAvailable'],
+                array_pad(array_slice($payload, 0, 4), 4, null),
+            );
+        }
+
+        $uid = $payload['uid'] ?? null;
+        if (!is_string($uid) || '' === trim($uid)) {
+            throw new InvalidArgumentException('Missing or invalid "uid".');
+        }
+
+        $product = $this->entityManagerInterface->getRepository(Product::class)->findOneBy(['uid' => trim($uid)]);
+        if (null === $product) {
+            return null;
+        }
+
+        $price = $payload['price'] ?? null;
+        if (null !== $price) {
+            if (!is_numeric($price) || (float) $price < 0) {
+                throw new InvalidArgumentException('Invalid "price".');
+            }
+            $product->setUsdPrice((float) $price);
+        }
+
+        $variants = $payload['variants'] ?? null;
+        if (null !== $variants) {
+            if (!is_array($variants)) {
+                throw new InvalidArgumentException('Invalid "variants".');
+            }
+            $product->setVariants($this->mergeScrappedVariants($product->getVariants(), $variants));
+        }
+
+        $isAvailable = $payload['isAvailable'] ?? null;
+        if (null !== $isAvailable) {
+            $available = filter_var($isAvailable, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if (null === $available) {
+                throw new InvalidArgumentException('Invalid "isAvailable".');
+            }
+            $product->setIsAvailable($available);
+        }
+
+        $this->entityManagerInterface->flush();
+
+        return $product;
+    }
+
+    /**
+     * @param array<int, mixed>|null   $current
+     * @param array<int|string, mixed> $scrapped
+     *
+     * @return array<int, mixed>|null
+     */
+    private function mergeScrappedVariants(?array $current, array $scrapped): ?array
+    {
+        if (null === $current) {
+            return null;
+        }
+
+        $updates = [];
+        foreach ($scrapped as $variant) {
+            $label = is_array($variant) ? Product::getVariantLabel($variant) : null;
+            if (null !== $label) {
+                $updates[mb_strtolower($label)] = $variant;
+            }
+        }
+
+        foreach ($current as &$variant) {
+            $label = is_array($variant) ? Product::getVariantLabel($variant) : null;
+            $update = null !== $label ? ($updates[mb_strtolower($label)] ?? null) : null;
+            if (null === $update) {
+                continue;
+            }
+            foreach ($update as $key => $value) {
+                // title/name are the match key, keep the stored spelling.
+                if (null !== $value && !in_array($key, ['image', 'title', 'name'], true)) {
+                    $variant[$key] = $value;
+                }
+            }
+        }
+        unset($variant);
+
+        return $current;
     }
 
     /**
@@ -197,6 +305,16 @@ class ProductService
         if (array_key_exists('sellerChoice', $data)) {
             $product->setSellerChoice(filter_var($data['sellerChoice'], FILTER_VALIDATE_BOOLEAN));
         }
+        if (array_key_exists('showConditionChart', $data)) {
+            $product->setShowConditionChart(filter_var($data['showConditionChart'], FILTER_VALIDATE_BOOLEAN));
+        }
+        // Size selection; assertValid() rejects an unknown sizeType or sizeSupport without one.
+        if (array_key_exists('sizeSupport', $data)) {
+            $product->setSizeSupport(filter_var($data['sizeSupport'], FILTER_VALIDATE_BOOLEAN));
+        }
+        if (array_key_exists('sizeType', $data)) {
+            $product->setSizeType(null === $data['sizeType'] || '' === $data['sizeType'] ? null : (string) $data['sizeType']);
+        }
         if (array_key_exists('overallRating', $data)) {
             $product->setOverallRating(null === $data['overallRating'] || '' === $data['overallRating'] ? null : (float) $data['overallRating']);
         }
@@ -209,6 +327,9 @@ class ProductService
         }
         if (array_key_exists('features', $data)) {
             $product->setFeatures(is_array($data['features']) ? array_values($data['features']) : null);
+        }
+        if (array_key_exists('keywords', $data)) {
+            $product->setKeywords(is_array($data['keywords']) ? $data['keywords'] : null);
         }
         $product->setUpdatedAt(new DateTime());
     }

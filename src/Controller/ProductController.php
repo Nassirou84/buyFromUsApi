@@ -6,6 +6,7 @@ namespace App\Controller;
 
 use App\Entity\Product;
 use App\Entity\User;
+use App\Enumeration\SizeTypeEnum;
 use App\Exception\ProductEditException;
 use App\Message\NewProductAddedMessage;
 use App\Repository\CategoryRepository;
@@ -58,7 +59,23 @@ final class ProductController extends AbstractController
 
         // Slug is computed up front so every image (product and variant) can be
         // stored under "images/products/{slug}/" via uploadProductImage().
-        $slug = $slugger->slug($data['title'] ?? '')->lower() . '-' . uniqid();
+        // The title part is capped at 60 chars so long (scraped / AI-written) titles can't
+        // push image URLs past photo.url's 255 chars; trailing hyphens are trimmed so a cut
+        // between words doesn't leave "--" before the uniqid.
+        $slug = $slugger->slug($data['title'] ?? '')->lower()->truncate(60)->trimEnd('-') . '-' . uniqid();
+
+        // Size selection (fashion): the admin decides whether customers must pick a size, and which kind.
+        $sizeSupport = 'true' === ($data['sizeSupport'] ?? null);
+        $sizeType = null;
+        if ($sizeSupport) {
+            $sizeType = SizeTypeEnum::tryFrom((string) ($data['sizeType'] ?? ''));
+            if (null === $sizeType) {
+                return new JsonResponse([
+                    'error' => 'invalid_size_type',
+                    'allowed' => SizeTypeEnum::values(),
+                ], JsonResponse::HTTP_BAD_REQUEST);
+            }
+        }
 
         $variants = json_decode($data['variants'] ?? '[]', true) ?: [];
         $uploadedFiles = [];
@@ -142,6 +159,13 @@ final class ProductController extends AbstractController
         $product->setDetails(json_decode($data['details'] ?? null, true));
         $product->setFeatures(json_decode($data['features'] ?? null, true));
         $product->setVariants($variants);
+        $product->setShowConditionChart('true' === ($data['showConditionChart'] ?? null));
+        $product->setSizeSupport($sizeSupport);
+        $product->setSizeType($sizeType?->value);
+        // The manager sends the final tags (inherited from the subcategory, minus the removed ones, plus its own);
+        // a client that sends none gets the subcategory's defaults.
+        $keywords = array_key_exists('keywords', $data) ? json_decode((string) $data['keywords'], true) : $subcategory?->getKeywords();
+        $product->setKeywords(is_array($keywords) ? $keywords : null);
         $product->setSlug($slug);
         $productService->updateLatestPrice($product);
 
@@ -162,6 +186,10 @@ final class ProductController extends AbstractController
             return new JsonResponse(['error' => 'product_publish_failed'], JsonResponse::HTTP_BAD_GATEWAY);
         }
         $normalizedProduct = $normalizer->normalize($product, null, ['groups' => 'product:read']);
+        // uid isn't in product:read; the admin needs it to open the related-products follow-up.
+        if (is_array($normalizedProduct)) {
+            $normalizedProduct['uid'] = $product->getUid();
+        }
 
         if ($product->getScrappingUrl()) {
             $newProductAddedMessage = new NewProductAddedMessage($product->getUid());

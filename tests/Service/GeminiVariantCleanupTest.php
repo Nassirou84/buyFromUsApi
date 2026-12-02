@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Service;
+
+use App\Service\GeminiService;
+use PHPUnit\Framework\TestCase;
+use Symfony\AI\Platform\Message\MessageBag;
+use Symfony\AI\Platform\Test\InMemoryPlatform;
+
+/**
+ * Variant clean-up when regenerating product content: size-only variants merged, carrier-locked phones
+ * and warranty bundles dropped, and the kept variants rebuilt from the originals.
+ */
+final class GeminiVariantCleanupTest extends TestCase
+{
+    public function testCarrierAndWarrantyTitlesAreExcluded(): void
+    {
+        foreach ([
+            'iPhone 15 128GB - Verizon',
+            'Galaxy S24 AT&T',
+            'Pixel 8 (T-Mobile)',
+            'Locked to Cricket Wireless',
+            'Boost Mobile - 256GB',
+            'iPhone 15 + AppleCare+',
+            'With 2-Year Protection Plan',
+            'Laptop + 3 Year Warranty',
+            'Asurion 2-Year Accident Protection',
+        ] as $title) {
+            self::assertTrue(GeminiService::isExcludedVariantTitle($title), $title);
+        }
+
+        foreach ([
+            'iPhone 15 128GB - Unlocked',
+            'Unlocked (works with AT&T, T-Mobile, Verizon)',
+            'Débloqué - 256 Go',
+            'Midnight Black / 256GB',
+            'Bass Boost Edition',
+            'Red / M',
+        ] as $title) {
+            self::assertFalse(GeminiService::isExcludedVariantTitle($title), $title);
+        }
+    }
+
+    public function testRebuildKeepsTheOriginalFieldsAndIgnoresBadIndexes(): void
+    {
+        $source = [
+            ['title' => 'Red / S', 'price' => 20, 'image' => 'red.jpg'],
+            ['title' => 'Red / M', 'price' => 22, 'image' => 'red.jpg'],
+            ['title' => 'Blue / S', 'price' => 20, 'image' => 'blue.jpg'],
+            ['title' => 'Blue + Warranty', 'price' => 30],
+        ];
+
+        $rebuilt = GeminiService::rebuildVariants([
+            ['index' => 0, 'title' => 'Rouge', 'price' => 999],
+            ['index' => 0, 'title' => 'Duplicate'],
+            ['index' => 3, 'title' => 'Bleu + garantie'], // excluded before the AI, must not come back
+            ['index' => 42, 'title' => 'Invented'],
+            ['index' => '2', 'title' => 'Not an int'],
+            ['index' => 2, 'title' => '  Bleu '],
+        ], $source);
+
+        self::assertSame([
+            ['sourceIndex' => 0, 'title' => 'Rouge', 'price' => 20, 'image' => 'red.jpg'],
+            ['sourceIndex' => 2, 'title' => 'Bleu', 'price' => 20, 'image' => 'blue.jpg'],
+        ], $rebuilt);
+    }
+
+    public function testRebuildFallsBackToTheAllowedOriginalsWhenTheAiReturnsNoList(): void
+    {
+        $source = [['name' => 'Unlocked 128GB', 'price' => 500], ['name' => 'Verizon 128GB', 'price' => 480]];
+
+        self::assertSame([['sourceIndex' => 0, 'name' => 'Unlocked 128GB', 'price' => 500]], GeminiService::rebuildVariants(null, $source));
+        self::assertSame([], GeminiService::rebuildVariants([], $source), 'an empty list from the AI (all sizes merged) is kept');
+    }
+
+    public function testGenerateProductContentCleansTheVariants(): void
+    {
+        $sentToAi = null;
+        $platform = new InMemoryPlatform(static function ($model, MessageBag $input) use (&$sentToAi): string {
+            $sentToAi = (string) $input->getUserMessage()?->asText();
+
+            return (string) json_encode([
+                'title' => 'Chemise',
+                'variants' => [['index' => 0, 'title' => 'Rouge'], ['index' => 3, 'title' => 'Bleu']],
+                'sizeType' => 'clothing',
+            ]);
+        });
+
+        $product = (new GeminiService($platform))->generateProductContentFor([
+            'title' => 'Shirt',
+            'variants' => [
+                ['title' => 'Red / S', 'price' => 20],
+                ['title' => 'Red / M', 'price' => 20],
+                ['title' => 'Red / M + Protection Plan', 'price' => 25],
+                ['title' => 'Blue / S', 'price' => 21],
+            ],
+        ]);
+
+        self::assertStringContainsString('"index": 3', (string) $sentToAi);
+        self::assertStringNotContainsString('Protection Plan', (string) $sentToAi, 'warranty variants never reach the AI');
+        self::assertSame([
+            ['sourceIndex' => 0, 'title' => 'Rouge', 'price' => 20],
+            ['sourceIndex' => 3, 'title' => 'Bleu', 'price' => 21],
+        ], $product['variants']);
+        self::assertSame('clothing', $product['sizeType']);
+    }
+
+    public function testUnknownSizeTypeBecomesNull(): void
+    {
+        $platform = new InMemoryPlatform('{"title": "TV", "variants": [], "sizeType": "hat"}');
+
+        $product = (new GeminiService($platform))->generateProductContentFor(['title' => 'TV', 'variants' => []]);
+
+        self::assertNull($product['sizeType']);
+        self::assertSame([], $product['variants']);
+    }
+}

@@ -7,6 +7,7 @@ namespace App\Entity;
 use ApiPlatform\Metadata\ApiResource;
 
 use App\Repository\SubcategoryRepository;
+use App\Service\KeywordNormalizer;
 use DateTimeImmutable;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
@@ -75,6 +76,17 @@ class Subcategory
     #[ORM\Column]
     #[Groups(['category:read:admin', 'subcategory:write'])]
     private ?int $markup = null;
+
+    /**
+     * Default keywords (tags) of the subcategory: a new product in it starts with them, the admin then removes or
+     * adds some. E.g. "Computer or Workstation": Mini PC, Gaming PC, Server, Office PC, All-in-one PC.
+     *
+     * @var list<string>|null
+     */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    #[Groups(['subcategory:read', 'subcategory:write', 'category:read:admin'])]
+    // @phpstan-ignore property.unusedType (rows saved before this column existed load NULL)
+    private ?array $keywords = [];
 
     public function __construct()
     {
@@ -193,6 +205,24 @@ class Subcategory
     public function setMarkup(int $markup): static
     {
         $this->markup = $markup;
+
+        return $this;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getKeywords(): array
+    {
+        return $this->keywords ?? [];
+    }
+
+    /**
+     * @param array<mixed>|null $keywords
+     */
+    public function setKeywords(?array $keywords): static
+    {
+        $this->keywords = KeywordNormalizer::normalize($keywords);
 
         return $this;
     }

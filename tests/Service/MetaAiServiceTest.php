@@ -1,0 +1,248 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Service;
+
+use App\Exception\MetaAiException;
+use App\Service\MetaAiService;
+use App\Service\SecretManagerService;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\AI\Platform\Message\Content\Image;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\JsonMockResponse;
+
+/**
+ * Image generation through the Meta Model API. Meta is never called: the HTTP client is mocked.
+ */
+final class MetaAiServiceTest extends TestCase
+{
+    /** @var list<array{method: string, url: string, options: array<string, mixed>}> */
+    private array $requests = [];
+
+    /**
+     * @param list<JsonMockResponse> $responses
+     */
+    private function service(array $responses = []): MetaAiService
+    {
+        $this->requests = [];
+        $responses = [] === $responses ? [self::imageResponse()] : $responses;
+        $client = new MockHttpClient(function (string $method, string $url, array $options) use (&$responses): JsonMockResponse {
+            $this->requests[] = ['method' => $method, 'url' => $url, 'options' => $options];
+
+            return array_shift($responses) ?? self::imageResponse();
+        });
+
+        $secrets = $this->createStub(SecretManagerService::class);
+        $secrets->method('getSecret')->willReturnCallback(
+            static fn (string $name): string => 'meta_ai_api_key' === $name ? "LLM_test_key\n" : throw new RuntimeException('Unexpected secret ' . $name),
+        );
+
+        return new MetaAiService($secrets, $client);
+    }
+
+    private static function imageResponse(): JsonMockResponse
+    {
+        return new JsonMockResponse(['created' => 1, 'data' => [['b64_json' => base64_encode('jpeg-bytes')]], 'output_format' => 'jpeg']);
+    }
+
+    private static function image(): Image
+    {
+        return Image::fromDataUrl('data:image/png;base64,' . base64_encode('png'));
+    }
+
+    /** @return array<string, mixed> */
+    private function sentBody(int $request = 0): array
+    {
+        return json_decode((string) $this->requests[$request]['options']['body'], true);
+    }
+
+    public function testEditsThePhotoWithTheKeyFromSecretManager(): void
+    {
+        $result = $this->service()->generateProductImage('polish', self::image(), ['title' => 'Nike Air Max 90']);
+
+        self::assertSame(['image' => ['mimeType' => 'image/jpeg', 'data' => base64_encode('jpeg-bytes')], 'text' => null], $result);
+        self::assertSame('POST', $this->requests[0]['method']);
+        self::assertSame('https://api.meta.ai/v1/images/edits', $this->requests[0]['url']);
+        self::assertContains('Authorization: Bearer LLM_test_key', $this->requests[0]['options']['headers']);
+
+        $body = $this->sentBody();
+        self::assertSame('muse-image-1.0', $body['model']);
+        self::assertSame(1, $body['n']);
+        self::assertSame('b64_json', $body['response_format']);
+        self::assertSame('jpeg', $body['output_format'], 'the lightest format the catalog stores');
+        self::assertSame([['image_url' => 'data:image/png;base64,' . base64_encode('png')]], $body['images']);
+        self::assertStringStartsWith('You are a senior e-commerce product photographer', $body['prompt']);
+        self::assertStringContainsString('Product: Nike Air Max 90', $body['prompt']);
+    }
+
+    public function testPolishIgnoresTheAspectRatio(): void
+    {
+        $service = $this->service([self::imageResponse(), self::imageResponse()]);
+
+        $service->generateProductImage('polish', self::image(), [], '16:9');
+        self::assertArrayNotHasKey('size', $this->sentBody(0), 'polish keeps the source framing');
+
+        $service->generateProductImage('showcase', self::image(), ['style' => 'studio'], '16:9');
+        self::assertSame('1792x1024', $this->sentBody(1)['size']);
+    }
+
+    public function testShowcaseSendsTheReferencePhotosButPolishDoesNot(): void
+    {
+        $service = $this->service([self::imageResponse(), self::imageResponse()]);
+        $references = [self::image(), self::image(), self::image(), self::image()];
+
+        $service->generateProductImage('showcase', self::image(), ['style' => 'studio'], null, $references);
+        self::assertCount(1 + MetaAiService::MAX_REFERENCE_IMAGES, $this->sentBody(0)['images'], 'source + at most 3 references');
+        self::assertStringContainsString('the 3 other(s) show other views', $this->sentBody(0)['prompt']);
+
+        $service->generateProductImage('polish', self::image(), [], null, $references);
+        self::assertCount(1, $this->sentBody(1)['images'], 'polish only works on its source photo');
+    }
+
+    public function testAContentPolicyBlockIsReportedAsText(): void
+    {
+        $service = $this->service([new JsonMockResponse(
+            ['error' => ['type' => 'invalid_request_error', 'code' => 'content_policy_violation', 'param' => 'prompt', 'message' => 'Blocked by policy.']],
+            ['http_code' => 400],
+        )]);
+
+        self::assertSame(['image' => null, 'text' => 'Blocked by policy.'], $service->generateProductImage('polish', self::image()));
+    }
+
+    public function testAnApiErrorThrows(): void
+    {
+        $service = $this->service([new JsonMockResponse(['error' => ['type' => 'server_error', 'message' => 'Try again']], ['http_code' => 503])]);
+
+        $this->expectException(MetaAiException::class);
+        $this->expectExceptionMessage('Try again');
+        $service->generateProductImage('polish', self::image());
+    }
+
+    public function testAMissingSecretThrows(): void
+    {
+        $secrets = $this->createStub(SecretManagerService::class);
+        $secrets->method('getSecret')->willThrowException(new RuntimeException('NOT_FOUND'));
+        $service = new MetaAiService($secrets, new MockHttpClient());
+
+        $this->expectException(MetaAiException::class);
+        $service->generateProductImage('polish', self::image());
+    }
+
+    public function testPolishOnlyFixesResolutionAndShadows(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', [
+            'title' => 'Nike Air Max 90',
+            'category' => 'Mode',
+            'subcategory' => 'Chaussures',
+            'style' => 'worn',
+        ]);
+
+        self::assertStringContainsString('Product: Nike Air Max 90', $prompt);
+        self::assertStringContainsString('Category: Mode > Chaussures', $prompt);
+        self::assertStringContainsString('Make ONLY these two changes', $prompt);
+        self::assertStringContainsString('- Resolution: upscale it', $prompt);
+        self::assertStringContainsString('- Shadows: reduce harsh or dark shadows', $prompt);
+        self::assertStringContainsString('Change NOTHING else', $prompt);
+        self::assertStringNotContainsString('Remove every tag', $prompt);
+        self::assertStringNotContainsString('white seamless background', $prompt);
+        // A style only applies to showcase shots.
+        self::assertStringNotContainsString(MetaAiService::IMAGE_STYLES['worn'], $prompt);
+    }
+
+    public function testShowcaseFollowsTheStyleAndSubcategory(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('showcase', [
+            'subcategory' => 'Chaussures',
+            'style' => 'worn',
+            'specs' => ['Weight: 300 g'],
+        ]);
+
+        self::assertStringContainsString('styled for its category (Chaussures)', $prompt);
+        self::assertStringContainsString('Shot: ' . MetaAiService::IMAGE_STYLES['worn'], $prompt);
+        // Outside the specs display, specs are facts for precision, not callouts to draw.
+        self::assertStringNotContainsString('Key specifications to highlight', $prompt);
+        self::assertStringContainsString('- Specification: Weight: 300 g', $prompt);
+    }
+
+    public function testShowcaseUsesTheKnownProductDetailsForPrecision(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('showcase', [
+            'title' => 'Google Pixel 10 Pro XL',
+            'brand' => 'Google',
+            'description' => '<p>The <b>Pixel 10 Pro XL</b>   in Moonstone,</p><p>with a 6.8" screen.</p>',
+            'features' => ['Tensor G5 chip', '  ', 'Triple rear camera'],
+            'specs' => ['Colour: Moonstone'],
+            'style' => 'lifestyle',
+        ]);
+
+        self::assertStringContainsString('Brand: Google', $prompt);
+        self::assertStringContainsString('Product facts (use them to get the exact model, variant, colour, material and size right', $prompt);
+        self::assertStringContainsString('- Description: The Pixel 10 Pro XL in Moonstone,with a 6.8" screen.', $prompt, 'HTML is stripped');
+        self::assertStringContainsString("- Feature: Tensor G5 chip\n- Feature: Triple rear camera\n- Specification: Colour: Moonstone", $prompt);
+    }
+
+    public function testShowcaseWithoutDetailsHasNoFactsSection(): void
+    {
+        self::assertStringNotContainsString('Product facts', MetaAiService::buildProductImagePrompt('showcase', ['style' => 'studio', 'features' => [' ']]));
+    }
+
+    public function testEveryTextOnAShowcaseImageIsFrench(): void
+    {
+        foreach (array_keys(MetaAiService::IMAGE_STYLES) as $style) {
+            $prompt = MetaAiService::buildProductImagePrompt('showcase', ['style' => $style, 'specs' => ['Weight: 300 g']]);
+
+            self::assertStringContainsString('every word written in the image', $prompt, $style);
+            self::assertStringContainsString('must be in French', $prompt, $style);
+            self::assertStringContainsString('Keep brand names, model names and numbers exactly as they are', $prompt, $style);
+        }
+        self::assertStringContainsString('short, legible French labels', MetaAiService::IMAGE_STYLES['specs']);
+    }
+
+    public function testPolishGetsNoFactsAndAddsNoText(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', [
+            'title' => 'Shirt',
+            'brand' => 'Uniqlo',
+            'description' => 'Cotton shirt',
+            'features' => ['Slim fit'],
+            'specs' => ['Material: cotton'],
+        ]);
+
+        self::assertStringContainsString('Brand: Uniqlo', $prompt);
+        self::assertStringNotContainsString('Product facts', $prompt);
+        self::assertStringNotContainsString('French', $prompt);
+        self::assertStringContainsString('Do not remove, add, move or restyle anything', $prompt);
+    }
+
+    public function testSpecsDisplayListsAtMostSixSpecs(): void
+    {
+        $specs = array_map(static fn (int $i): string => 'Spec ' . $i, range(1, 8));
+
+        $prompt = MetaAiService::buildProductImagePrompt('showcase', ['style' => 'specs', 'specs' => $specs]);
+
+        self::assertStringContainsString("Key specifications to highlight:\n- Spec 1", $prompt);
+        self::assertStringContainsString('- Spec 6', $prompt);
+        self::assertStringNotContainsString('Spec 7', $prompt);
+    }
+
+    public function testAddsTheStoreInstructions(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('showcase', ['style' => 'studio', 'instructions' => 'Use a dark background']);
+
+        self::assertStringEndsWith('Additional instructions from the store: Use a dark background', $prompt);
+    }
+
+    public function testShowcaseCopiesThePhotosNotTheModelsMemory(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('showcase', ['title' => 'Google Pixel 10 Pro XL', 'style' => 'studio', 'referenceCount' => 2]);
+
+        self::assertStringContainsString('the 2 other(s) show other views of the same product', $prompt);
+        self::assertStringContainsString('do NOT draw the product from your memory of that name', $prompt);
+        self::assertStringContainsString('never invent a side, back or detail you cannot see', $prompt);
+
+        $withoutReferences = MetaAiService::buildProductImagePrompt('showcase', ['style' => 'studio']);
+        self::assertStringNotContainsString('other views', $withoutReferences);
+    }
+}

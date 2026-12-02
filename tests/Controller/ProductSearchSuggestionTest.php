@@ -7,7 +7,10 @@ namespace App\Tests\Controller;
 use App\Entity\Category;
 use App\Entity\Photo;
 use App\Entity\Product;
+use App\Exception\ElasticsearchException;
+use App\Service\ProductSearchService;
 use App\Service\ProductSearchSuggestionService;
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -53,9 +56,31 @@ final class ProductSearchSuggestionTest extends WebTestCase
                 $this->em->persist((new Photo())->setUrl('https://cdn.test/p3-first.jpg')->setProduct($product));
             }
         }
+        // Found only through its tags.
+        $this->em->persist((new Product())
+            ->setUid('P-TAGGED')
+            ->setTitle('Lenovo ThinkCentre M70q')
+            ->setBrand('Lenovo')
+            ->setSeller('amazon')
+            ->setSlug('product-tagged')
+            ->setUsdPrice(10.0)
+            ->setFullPrice(12.0)
+            ->setIsAvailable(true)
+            ->setProductCondition(Product::PRODUCT_CONDITION_NEW)
+            ->setCategory($category)
+            ->setKeywords(['Mini PC', 'Office PC', 'Économe en énergie']));
         $this->em->flush();
         $this->em->clear();
+
+        // The database path by default; tests below switch Elasticsearch on through $this->elasticsearch.
+        $search = $this->createStub(ProductSearchService::class);
+        $search->method('isEnabled')->willReturnCallback(fn (): bool => null !== $this->elasticsearch);
+        $search->method('predict')->willReturnCallback(fn (): array => ($this->elasticsearch)());
+        static::getContainer()->set(ProductSearchService::class, $search);
     }
+
+    /** @var (Closure(): array<string, mixed>)|null what Elasticsearch predicts; null = off */
+    private ?Closure $elasticsearch = null;
 
     private function suggest(string $query): array
     {
@@ -76,6 +101,63 @@ final class ProductSearchSuggestionTest extends WebTestCase
         ], $data['suggestions']);
 
         self::assertSame([['type' => 'key', 'key' => 'Apple']], $this->suggest('APP')['suggestions']);
+    }
+
+    public function testSuggestsProductsTaggedWithTheText(): void
+    {
+        self::assertSame(['Lenovo ThinkCentre M70q'], array_column($this->suggest('mini pc')['suggestions'], 'title'));
+        self::assertSame(['Lenovo ThinkCentre M70q'], array_column($this->suggest('ÉCONOME')['suggestions'], 'title'), 'accents and case');
+    }
+
+    public function testTheCatalogSearchMatchesTheKeywords(): void
+    {
+        foreach (['office pc', 'Mini', 'économe'] as $keyword) {
+            $this->client->request('GET', '/api/products', ['keyword' => $keyword], [], ['HTTP_ACCEPT' => 'application/ld+json']);
+            self::assertResponseIsSuccessful();
+            $data = json_decode((string) $this->client->getResponse()->getContent(), true);
+            self::assertSame(['product-tagged'], array_column($data['member'], 'slug'), $keyword);
+        }
+
+        // The title, brand and seller are still searched.
+        $this->client->request('GET', '/api/products', ['keyword' => 'galaxy'], [], ['HTTP_ACCEPT' => 'application/ld+json']);
+        self::assertSame(['product-2'], array_column(json_decode((string) $this->client->getResponse()->getContent(), true)['member'], 'slug'));
+    }
+
+    public function testPredictionsComeFromElasticsearchWhenItIsOn(): void
+    {
+        $this->elasticsearch = static fn (): array => [
+            'brands' => ['Apple'],
+            'keywords' => ['Apple Watch', 'apple'],
+            'products' => [
+                ['title' => 'Apple MacBook Air', 'slug' => 'macbook-air', 'productCondition' => 'new', 'coverImage' => null],
+                ['title' => 'APPLE MACBOOK AIR', 'slug' => 'macbook-air-2', 'productCondition' => 'used', 'coverImage' => null],
+            ],
+        ];
+
+        self::assertSame([
+            ['type' => 'key', 'key' => 'Apple'],
+            ['type' => 'key', 'key' => 'Apple Watch'],
+            ['type' => 'product', 'title' => 'Apple MacBook Air', 'slug' => 'macbook-air', 'productCondition' => 'new', 'coverImage' => null],
+        ], $this->suggest('apple')['suggestions'], 'brands, then keywords, then products; one entry per text');
+    }
+
+    public function testAnIndexWriteClearsTheCachedPredictions(): void
+    {
+        $this->elasticsearch = static fn (): array => ['brands' => [], 'keywords' => ['Mini PC'], 'products' => []];
+        self::assertSame([['type' => 'key', 'key' => 'Mini PC']], $this->suggest('mini')['suggestions']);
+
+        $this->elasticsearch = static fn (): array => ['brands' => [], 'keywords' => ['Mini PC', 'Mini tour'], 'products' => []];
+        self::assertCount(1, $this->suggest('mini')['suggestions'], 'still the cached answer');
+
+        static::getContainer()->get(\App\Service\ElasticsearchService::class)->clearSearchCache();
+        self::assertCount(2, $this->suggest('mini')['suggestions']);
+    }
+
+    public function testFallsBackToTheDatabaseWhenElasticsearchFails(): void
+    {
+        $this->elasticsearch = static fn (): array => throw new ElasticsearchException('down');
+
+        self::assertSame(['iPhone 15 Pro 256GB', 'Case for iPhone 15'], array_column($this->suggest('iph')['suggestions'], 'title'));
     }
 
     public function testShortOrUnknownQueriesReturnNothingAndTheEndpointIsPublic(): void

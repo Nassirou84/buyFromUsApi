@@ -10,6 +10,7 @@ use App\Entity\User;
 use App\Repository\BasketItemRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
+use InvalidArgumentException;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
 class BasketService
@@ -48,8 +49,9 @@ class BasketService
 
     /**
      * @param array<string, mixed>|null $variant
+     * @param string|null               $size    canonical size (Product::resolveSize()), null for products not sold by size
      */
-    public function addToBasket(User $user, $product, int $quantity = 1, ?array $variant = null): BasketItem
+    public function addToBasket(User $user, $product, int $quantity = 1, ?array $variant = null, bool $isFromRelated = false, ?string $size = null): BasketItem
     {
         $basket = $user->getBasket();
         if (!$basket) {
@@ -58,7 +60,7 @@ class BasketService
 
         $existingItem = null;
         foreach ($this->basketItemRepository->findBy(['basket' => $basket, 'product' => $product]) as $candidate) {
-            if ($candidate->isSameVariant($variant)) {
+            if ($candidate->isSameLine($variant, $size)) {
                 $existingItem = $candidate;
                 break;
             }
@@ -75,10 +77,44 @@ class BasketService
         $basketItem = new BasketItem();
         $basketItem->setProduct($product);
         $basketItem->setVariant($variant);
+        $basketItem->setSize($size);
         $basketItem->setPriceAtAdd($product->getActualPriceForVariant($variant));
         $basketItem->setBasket($basket);
         $basketItem->setQuantity($quantity);
+        // An existing item keeps its origin; only a new line records where it came from
+        $basketItem->setIsFromRelated($isFromRelated);
         $this->entityManager->persist($basketItem);
+        $this->entityManager->flush();
+
+        return $basketItem;
+    }
+
+    /**
+     * Sets the size of a line already in $basket (e.g. moved from the wishlist without one). When the basket already
+     * holds the same product + variant in that size, the two lines are merged and that other line is returned.
+     *
+     * @param string $size canonical size (Product::resolveSize())
+     */
+    public function changeBasketItemSize(Basket $basket, BasketItem $basketItem, string $size): BasketItem
+    {
+        if (!$basket->getBasketItems()->contains($basketItem)) {
+            throw new InvalidArgumentException('Le panier ne contient pas cet article.');
+        }
+
+        foreach ($basket->getBasketItems() as $other) {
+            if ($other !== $basketItem
+                && $other->getProduct() === $basketItem->getProduct()
+                && $other->isSameLine($basketItem->getVariant(), $size)) {
+                $other->setQuantity($other->getQuantity() + $basketItem->getQuantity());
+                $basket->removeBasketItem($basketItem);
+                $this->entityManager->remove($basketItem);
+                $this->entityManager->flush();
+
+                return $other;
+            }
+        }
+
+        $basketItem->setSize($size);
         $this->entityManager->flush();
 
         return $basketItem;
