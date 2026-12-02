@@ -47,6 +47,7 @@ When changing the exchange/queue/routing key, the payload shape, or the `Product
 - **Storage**: Google Cloud Storage (`GcsUploaderService`: upload, `uploadDataUri`, `deleteByUrl`; `PhotoService`). Key file path from `GCP_KEY_FILE_PATH`.
 - **Scraping inside this repo**: `BrightDataAmazonScraper` (older in-app scraper; the microservice is the direction of travel).
 - **Currency/pricing**: `CurrencyConverter`, `ExchangeRateApiService`, `PriceCalculator`, `ProductService::updateLatestPrice()`; `app:currency-rate-update` writes `public/data/currency_rate.json`.
+- **Search index**: Elasticsearch (REST via Symfony HttpClient, no client library). `ProductSearchIndexListener` (Doctrine onFlush/postFlush) queues `IndexProductMessage` / `RemoveProductFromIndexMessage` (Messenger, `async_default`) when a product, its photos, car compatibilities or its category/subcategory title change; handlers send the document built by `ProductSearchDocumentBuilder` (document id = product `uid`, strict French-analyzed mapping) through `ElasticsearchService`. Disabled while `ELASTICSEARCH_URL` is empty. Reads: public `GET /api/search/products` (`ProductSearchController` + `ProductSearchService`; 503 `search_unavailable` when off/down, and the storefront listing then falls back to `GET /api/products`); every response also carries `filters` (faceted: each filter's accepted values counted under the other active filters, see `ProductSearchService::FILTERS`; the condition filter comes first with `essential: true` when the results hold a category of `search_condition_categories` in `services.yaml`, Electronique / Ordinateur) and `keywords` (product keywords of the hits, those matching the query first), which drive the storefront's dynamic sidebar, and the search-box suggestions (`ProductSearchSuggestionService`, database fallback). The product page's recommendations come from public `GET /api/search/products/{id}/similar` (`ProductSimilarSearchController` + `ProductSearchService::similar()`): available products sharing the product's keywords, the most in common first; same 503 and storefront fallback (products of the same category). Adding a field to the document means adding it to `MAPPINGS` (and `INDEXED_FIELDS` if it is a Product column), then `app:elasticsearch:reindex --recreate`.
 - **Other**: Mercure (real-time), Doctrine field encryption (`DOCTRINE_ENCRYPTION_ENCRYPT_KEY`), `translator` via Google Translate lib.
 
 Domain map: Catalog (`Product`, `Category`, `Subcategory`, `Photo`, `Banner`) · Shopping (`Basket`, `BasketItem`, `Wishlist`, `ShoppingRequest`) · Checkout (`Order`, `OrderItem`, `Payment`, `PaymentMethod`, `PromoCode`, `PromoCodeUsage`) · Users (`User`, `TrustedDevice`, `RefreshToken`) · Misc (`EmailQueue`, `Setting`).
@@ -55,7 +56,7 @@ Domain map: Catalog (`Product`, `Category`, `Subcategory`, `Photo`, `Banner`) ·
 
 ```bash
 composer install
-docker compose up -d                       # RabbitMQ only (DB is configured via DATABASE_URL)
+docker compose up -d                       # RabbitMQ + Redis + Elasticsearch (DB is configured via DATABASE_URL)
 php bin/console doctrine:migrations:migrate
 symfony server:start                       # or: php -S 127.0.0.1:8000 -t public
 
@@ -65,6 +66,7 @@ php bin/console app:currency-rate-update
 php bin/console app:refund:sync-status      # polls Paystack for unresolved refunds; must run via cron in prod
 php bin/console app:fill-products-uid
 php bin/console app:rabbit-mq-test         # publishes one product to product_exchange
+php bin/console app:elasticsearch:reindex  # (re)index every product; --recreate drops the index first. Run after app:currency-rate-update (prices live in the documents)
 
 vendor/bin/phpunit                          # tests/Security/AuthorizationRegressionTest.php
 vendor/bin/phpstan analyse --memory-limit=1G  # level 5, src/ (or: composer phpstan); the default 128M crashes on a cold cache

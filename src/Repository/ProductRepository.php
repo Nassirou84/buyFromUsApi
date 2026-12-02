@@ -106,6 +106,34 @@ class ProductRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleScalarResult();
     }
+
+    /**
+     * Uids of the products in any of these categories or subcategories.
+     *
+     * @param list<int> $categoryIds
+     * @param list<int> $subcategoryIds
+     *
+     * @return list<string>
+     */
+    public function findUidsInCategories(array $categoryIds, array $subcategoryIds): array
+    {
+        if ([] === $categoryIds && [] === $subcategoryIds) {
+            return [];
+        }
+        $qb = $this->createQueryBuilder('p')->select('p.uid')->andWhere('p.uid IS NOT NULL');
+        $or = $qb->expr()->orX();
+        if ([] !== $categoryIds) {
+            $or->add('IDENTITY(p.category) IN (:categories)');
+            $qb->setParameter('categories', $categoryIds);
+        }
+        if ([] !== $subcategoryIds) {
+            $or->add('IDENTITY(p.subcategory) IN (:subcategories)');
+            $qb->setParameter('subcategories', $subcategoryIds);
+        }
+
+        return $qb->andWhere($or)->getQuery()->getSingleColumnResult();
+    }
+
     //    /**
     //     * @return Product[] Returns an array of Product objects
     //     */

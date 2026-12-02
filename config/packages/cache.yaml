@@ -15,9 +15,13 @@ framework:
             settings.cache:
                 adapter: cache.adapter.redis
                 default_lifetime: 3600 # safety net; writes through Doctrine invalidate it immediately
+            # Storefront search results and search-box predictions (Elasticsearch, database fallback). Product
+            # content rarely changes, so entries live 6 hours; ElasticsearchService clears the "product_search"
+            # tag on every index write (product saved or deleted, reindex), so changes show at once.
             product_search.cache:
                 adapter: cache.adapter.redis
-                default_lifetime: 600 # search-as-you-type suggestions; new products show up within 10 minutes
+                tags: true
+                default_lifetime: 21600
             # Public review pages (GET /api/products/{uid}/ratings). Tagged per product and
             # cleared when a rating goes live/offline; the TTL only bounds staler details
             # such as a reviewer renaming themselves. `tags: true` (not redis_tag_aware) so
@@ -51,6 +55,7 @@ when@test:
                     adapter: cache.adapter.array
                 product_search.cache:
                     adapter: cache.adapter.array
+                    tags: true
                 product_ratings.cache:
                     adapter: cache.adapter.array
                     tags: true
