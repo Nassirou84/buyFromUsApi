@@ -68,6 +68,9 @@ class RatingRepository extends ServiceEntityRepository
             ->addSelect('p', 'u')
             ->andWhere('r.isLive = 1')
             ->andWhere('r.rate >= :minRate')
+            // Homepage review cards quote the text: ratings with stars only are left out.
+            ->andWhere('r.content IS NOT NULL')
+            ->andWhere("TRIM(r.content) <> ''")
             ->setParameter('minRate', $minRate)
             ->innerJoin('r.product', 'p')
             ->leftJoin('r.ratedBy', 'u')

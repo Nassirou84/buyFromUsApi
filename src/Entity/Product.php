@@ -566,7 +566,7 @@ class Product
      * fullPrice, with no second margin or tax stacked on top. Falls back to the getActualPrice() formula when
      * fullPrice is unusable. Null when there is no latestPrice.
      */
-    #[Groups(['product:read', 'product:read:details'])]
+    #[Groups(['product:read', 'product:read:details', 'basket:read', 'wishlist:read'])]
     public function getLastPrice(): ?float
     {
         if (null === $this->latestPrice || $this->latestPrice <= 0) {
@@ -723,7 +723,7 @@ class Product
      * The price while a deal is live (actualPrice minus the deal's percentage), null otherwise. actualPrice itself
      * always stays the normal price.
      */
-    #[Groups(['product:read', 'product:read:details'])]
+    #[Groups(['product:read', 'product:read:details', 'basket:read', 'wishlist:read'])]
     public function getDealPrice(): ?float
     {
         $deal = $this->getActiveDealItem();
@@ -737,7 +737,7 @@ class Product
      *
      * @return array{percent: int, endsAt: ?string, remaining: ?int, campaign: array{id: ?int, title: ?string, slug: ?string, color: string}}|null
      */
-    #[Groups(['product:read', 'product:read:details'])]
+    #[Groups(['product:read', 'product:read:details', 'basket:read', 'wishlist:read'])]
     public function getDeal(): ?array
     {
         $deal = $this->getActiveDealItem();

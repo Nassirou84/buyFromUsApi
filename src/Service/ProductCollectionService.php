@@ -7,16 +7,39 @@ namespace App\Service;
 use App\Entity\Product;
 use App\Entity\ProductCollection;
 use App\Entity\ProductCollectionItem;
+use App\Repository\ProductCollectionRepository;
 use DateTimeInterface;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * The products of a collection, added and removed one at a time from the manager.
+ * The products of a collection, added and removed one at a time from the manager, and its storefront clicks.
  */
 class ProductCollectionService
 {
-    public function __construct(private readonly EntityManagerInterface $entityManager)
+    /** A visitor's clicks on the same collection count once per this window. */
+    public const CLICK_WINDOW_SECONDS = 1800;
+
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly ProductCollectionRepository $collectionRepository,
+        private readonly RequestThrottleService $throttle,
+    ) {
+    }
+
+    /**
+     * Counts a storefront click on an active collection, once per visitor ($visitorKey, e.g. the client IP) per
+     * CLICK_WINDOW_SECONDS so reloads and double clicks do not inflate it.
+     *
+     * @return bool whether the click was counted
+     */
+    public function recordClick(ProductCollection $collection, ?string $visitorKey): bool
     {
+        if (!$this->throttle->allow('collection-click:' . $collection->getId() . ':' . ($visitorKey ?? ''), 1, self::CLICK_WINDOW_SECONDS)) {
+            return false;
+        }
+        $this->collectionRepository->incrementClickCount($collection);
+
+        return true;
     }
 
     /**

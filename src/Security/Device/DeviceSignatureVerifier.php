@@ -102,7 +102,8 @@ final class DeviceSignatureVerifier
 
     public static function isValidNonce(string $nonce): bool
     {
-        return 1 === preg_match('/^[A-Za-z0-9_-]{16,128}$/', $nonce);
+        // \z, not $: $ also matches before a final newline, which would let "<nonce>\n" through.
+        return 1 === preg_match('/^[A-Za-z0-9_-]{16,128}\z/', $nonce);
     }
 
     public static function rawSignatureToDer(string $raw): string

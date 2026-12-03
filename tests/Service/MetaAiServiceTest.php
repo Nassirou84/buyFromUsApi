@@ -130,7 +130,7 @@ final class MetaAiServiceTest extends TestCase
         $service->generateProductImage('polish', self::image());
     }
 
-    public function testPolishOnlyFixesResolutionAndShadows(): void
+    public function testPolishOnlyFixesResolutionShadowsAndTextLanguage(): void
     {
         $prompt = MetaAiService::buildProductImagePrompt('polish', [
             'title' => 'Nike Air Max 90',
@@ -141,7 +141,7 @@ final class MetaAiServiceTest extends TestCase
 
         self::assertStringContainsString('Product: Nike Air Max 90', $prompt);
         self::assertStringContainsString('Category: Mode > Chaussures', $prompt);
-        self::assertStringContainsString('Make ONLY these two changes', $prompt);
+        self::assertStringContainsString('Make ONLY these three changes', $prompt);
         self::assertStringContainsString('- Resolution: upscale it', $prompt);
         self::assertStringContainsString('- Shadows: reduce harsh or dark shadows', $prompt);
         self::assertStringContainsString('Change NOTHING else', $prompt);
@@ -212,8 +212,19 @@ final class MetaAiServiceTest extends TestCase
 
         self::assertStringContainsString('Brand: Uniqlo', $prompt);
         self::assertStringNotContainsString('Product facts', $prompt);
-        self::assertStringNotContainsString('French', $prompt);
+        self::assertStringContainsString('If the image has no text, do not add any', $prompt);
         self::assertStringContainsString('Do not remove, add, move or restyle anything', $prompt);
+    }
+
+    public function testTextIsFrenchInMontserratOnPolishAndShowcase(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', ['title' => 'Shirt']);
+
+        self::assertStringContainsString('translate every word of it into French', $prompt);
+        self::assertStringContainsString('in the Montserrat typeface', $prompt);
+        self::assertStringContainsString('Keep brand names, model names, logos and numbers exactly as they are', $prompt);
+        // Showcase shots write their text in the same typeface.
+        self::assertStringContainsString('in the Montserrat typeface', MetaAiService::buildProductImagePrompt('showcase', ['title' => 'Shirt', 'style' => 'specs']));
     }
 
     public function testSpecsDisplayListsAtMostSixSpecs(): void

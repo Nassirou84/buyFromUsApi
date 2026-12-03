@@ -63,4 +63,13 @@ class DealCampaignRepository extends ServiceEntityRepository
 
         return (int) $qb->getQuery()->getSingleScalarResult() > 0;
     }
+
+    /** Adds one click, in one statement (no lost update between two visitors). */
+    public function incrementClickCount(DealCampaign $campaign): void
+    {
+        $this->getEntityManager()->getConnection()->executeStatement(
+            'UPDATE deal_campaign SET click_count = click_count + 1 WHERE id = :id',
+            ['id' => $campaign->getId()],
+        );
+    }
 }

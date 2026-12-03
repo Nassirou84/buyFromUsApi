@@ -20,6 +20,7 @@ class BasketService
         private UniqUidGenerator $uniqUidGenerator,
         private BasketItemRepository $basketItemRepository,
         private NormalizerInterface $normalizer,
+        private DealService $dealService,
     ) {
     }
 
@@ -70,6 +71,7 @@ class BasketService
             $existingItem->setQuantity($existingItem->getQuantity() + $quantity);
             $this->entityManager->persist($existingItem);
             $this->entityManager->flush();
+            $this->dealService->recordBasketAdd($product, $quantity, (int) $existingItem->getQuantity());
 
             return $existingItem;
         }
@@ -85,6 +87,7 @@ class BasketService
         $basketItem->setIsFromRelated($isFromRelated);
         $this->entityManager->persist($basketItem);
         $this->entityManager->flush();
+        $this->dealService->recordBasketAdd($product, $quantity, $quantity);
 
         return $basketItem;
     }
@@ -147,9 +150,13 @@ class BasketService
             if ($quantity <= 0) {
                 $this->removeFromBasket($user, $basketItem);
             } else {
+                $added = $quantity - (int) $basketItem->getQuantity();
                 $basketItem->setQuantity($quantity);
                 $this->entityManager->persist($basketItem);
                 $this->entityManager->flush();
+                if (null !== $basketItem->getProduct()) {
+                    $this->dealService->recordBasketAdd($basketItem->getProduct(), $added, $quantity);
+                }
             }
         } else {
             throw new Exception('Le panier de l\'utilisateur ne contient pas cet article.');

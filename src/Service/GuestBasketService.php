@@ -22,6 +22,7 @@ class GuestBasketService
     private BasketRepository $basketRepository,
     private EntityManagerInterface $entityManager,
     private BasketItemRepository $basketItemRepository,
+    private DealService $dealService,
   ) {
   }
 
@@ -113,6 +114,7 @@ class GuestBasketService
       $existingItem->setQuantity($existingItem->getQuantity() + $quantity);
       $this->entityManager->persist($existingItem);
       $this->entityManager->flush();
+      $this->dealService->recordBasketAdd($product, $quantity, (int) $existingItem->getQuantity());
 
       return $existingItem;
     }
@@ -128,6 +130,7 @@ class GuestBasketService
     $basketItem->setIsFromRelated($isFromRelated);
     $this->entityManager->persist($basketItem);
     $this->entityManager->flush();
+    $this->dealService->recordBasketAdd($product, $quantity, $quantity);
 
     return $basketItem;
   }
@@ -145,9 +148,13 @@ class GuestBasketService
   {
     $basket = $this->retrieveBasket($basketUid);
     if ($basket->getBasketItems()->contains($basketItem)) {
+      $added = $newQuantity - (int) $basketItem->getQuantity();
       $basketItem->setQuantity($newQuantity);
       $this->entityManager->persist($basketItem);
       $this->entityManager->flush();
+      if (null !== $basketItem->getProduct()) {
+        $this->dealService->recordBasketAdd($basketItem->getProduct(), $added, $newQuantity);
+      }
     }
 
     return $basketItem;

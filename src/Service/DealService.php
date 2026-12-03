@@ -10,10 +10,12 @@ use App\Entity\DealItem;
 use App\Entity\Product;
 use App\Exception\DealException;
 use App\Message\IndexProductMessage;
+use App\Repository\DealCampaignRepository;
 use App\Repository\DealItemRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Throwable;
 
 use function array_key_exists;
 use function is_bool;
@@ -28,9 +30,14 @@ use const FILTER_VALIDATE_BOOLEAN;
  */
 class DealService
 {
+    /** A visitor's clicks on the same campaign count once per this window. */
+    public const CLICK_WINDOW_SECONDS = 1800;
+
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly DealItemRepository $itemRepository,
+        private readonly DealCampaignRepository $campaignRepository,
+        private readonly RequestThrottleService $throttle,
         private readonly MessageBusInterface $bus,
         private readonly AfterCommit $afterCommit,
         private readonly LoggerInterface $logger,
@@ -127,6 +134,43 @@ class DealService
     }
 
     /**
+     * Statistics: $quantity units of $product were just put in a basket. Counted against the deal they are priced
+     * under at that moment, if any (the new line's total quantity decides, like the basket price does).
+     */
+    public function recordBasketAdd(Product $product, int $quantity, int $lineQuantity): void
+    {
+        if ($quantity < 1) {
+            return;
+        }
+        $item = $product->getActiveDealItem(max(1, $lineQuantity));
+        if (null === $item) {
+            return;
+        }
+        // A statistic: never fail the customer's basket over it.
+        try {
+            $this->itemRepository->incrementBasketAdds($item, $quantity);
+        } catch (Throwable $e) {
+            $this->logger->error('Could not count a basket add for deal item {id}: {message}', ['id' => $item->getId(), 'message' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Counts a storefront click on a live campaign, once per visitor ($visitorKey, e.g. the client IP) per
+     * CLICK_WINDOW_SECONDS so reloads and double clicks do not inflate it.
+     *
+     * @return bool whether the click was counted
+     */
+    public function recordClick(DealCampaign $campaign, ?string $visitorKey): bool
+    {
+        if (!$this->throttle->allow('deal-click:' . $campaign->getId() . ':' . ($visitorKey ?? ''), 1, self::CLICK_WINDOW_SECONDS)) {
+            return false;
+        }
+        $this->campaignRepository->incrementClickCount($campaign);
+
+        return true;
+    }
+
+    /**
      * Counts the units of a paid order line bought at the deal price. Two payments for the last units at the same
      * moment can both be counted (both customers paid the deal price): logged, and the deal is then over.
      */
@@ -175,6 +219,9 @@ class DealService
                 'discountPercent' => $item->getDiscountPercent(),
                 'quantityLimit' => $item->getQuantityLimit(),
                 'soldQuantity' => $item->getSoldQuantity(),
+                'purchaseCount' => $item->getPurchaseCount(),
+                'basketAddCount' => $item->getBasketAddCount(),
+                'basketAddQuantity' => $item->getBasketAddQuantity(),
                 'remainingQuantity' => $item->getRemainingQuantity(),
                 'maxDiscountWithoutLoss' => $maxDiscount,
                 'allowLoss' => $item->isAllowLoss(),
