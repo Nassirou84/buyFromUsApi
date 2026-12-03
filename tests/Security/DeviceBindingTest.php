@@ -386,6 +386,27 @@ final class DeviceBindingTest extends WebTestCase
         self::assertResponseStatusCodeSame(401);
     }
 
+    public function testCardDetailsAreOnlyShownToTrustedDevices(): void
+    {
+        $user = $this->createUser('card-details@test.com');
+        $card = (new PaymentMethod())->setCustomer($user)->setMethodType('card')->setCardLast4('4242')->setCardBrand('visa');
+        $this->em->persist($card);
+        $trusted = $this->newKey();
+        $this->createDevice($user, $trusted, TrustedDeviceStatusEnum::TRUSTED);
+        $pending = $this->newKey();
+        $this->createDevice($user, $pending, TrustedDeviceStatusEnum::PENDING);
+        $this->client->loginUser($user);
+
+        $this->signedRequest($pending, 'GET', '/api/payment-methods', null, ['HTTP_ACCEPT' => 'application/json']);
+        self::assertResponseIsSuccessful();
+        $body = (string) $this->client->getResponse()->getContent();
+        self::assertStringContainsString('visa', $body);
+        self::assertStringNotContainsString('4242', $body);
+
+        $this->signedRequest($trusted, 'GET', '/api/payment-methods', null, ['HTTP_ACCEPT' => 'application/json']);
+        self::assertStringContainsString('4242', (string) $this->client->getResponse()->getContent());
+    }
+
     /**
      * @return array{key: OpenSSLAsymmetricKey, spki: string, keyId: string}
      */
