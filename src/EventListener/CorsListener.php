@@ -16,6 +16,10 @@ use function in_array;
 #[AsEventListener(event: KernelEvents::RESPONSE, priority: 1000)]
 class CorsListener
 {
+    // Keep in sync with nelmio_cors.yaml. X-Device-* carry the device signature.
+    private const ALLOWED_HEADERS = 'Content-Type, Authorization, X-Requested-With, Accept, X-Client, Idempotency-Key, '
+        . 'X-Device-Key-Id, X-Device-Public-Key, X-Device-Timestamp, X-Device-Nonce, X-Device-Signature, X-Device-Type, X-Device-Name';
+
     private array $allowedOrigins = [
         'http://localhost:3000',
         'http://127.0.0.1:3000',
@@ -32,7 +36,7 @@ class CorsListener
             $response->headers->set('Access-Control-Allow-Origin', $origin);
             $response->headers->set('Access-Control-Allow-Credentials', 'true');
             $response->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-            $response->headers->set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept');
+            $response->headers->set('Access-Control-Allow-Headers', self::ALLOWED_HEADERS);
             $response->headers->set('Access-Control-Max-Age', '3600');
 
             $event->setResponse($response);
@@ -49,7 +53,7 @@ class CorsListener
             $response->headers->set('Access-Control-Allow-Origin', $origin);
             $response->headers->set('Access-Control-Allow-Credentials', 'true');
             $response->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-            $response->headers->set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept');
+            $response->headers->set('Access-Control-Allow-Headers', self::ALLOWED_HEADERS);
             $response->headers->set('Access-Control-Max-Age', '3600');
             $response->headers->set('Vary', 'Origin');
         }

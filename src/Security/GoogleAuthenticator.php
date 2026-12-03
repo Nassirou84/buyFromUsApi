@@ -13,6 +13,7 @@ use App\Service\BasketService;
 use App\Service\PromoCodeService;
 use App\Service\RefreshTokenCookieFactory;
 use App\Service\SettingService;
+use App\Service\TrustedDeviceService;
 use Doctrine\ORM\EntityManagerInterface;
 use Google\Client;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
@@ -47,6 +48,7 @@ class GoogleAuthenticator extends AbstractAuthenticator implements Authenticatio
         private PromoCodeService $promoCodeService,
         private MessageBusInterface $messageBusInterface,
         private UserPasswordHasherInterface $passwordHasher,
+        private TrustedDeviceService $trustedDeviceService,
         string $googleClientId,
     ) {
         $this->googleClient = new Client(['client_id' => $googleClientId]);
@@ -84,7 +86,7 @@ class GoogleAuthenticator extends AbstractAuthenticator implements Authenticatio
                 throw new AuthenticationException('Missing required user data from Google');
             }
 
-            $user = $this->findOrCreateUser($payload);
+            $user = $this->findOrCreateUser($payload, $request);
 
             return new SelfValidatingPassport(
                 new UserBadge($user->getEmail(), static function () use ($user) {
@@ -98,7 +100,7 @@ class GoogleAuthenticator extends AbstractAuthenticator implements Authenticatio
         }
     }
 
-    private function findOrCreateUser(array $payload): User
+    private function findOrCreateUser(array $payload, Request $request): User
     {
         $email = $payload['email'];
         $googleId = $payload['sub'];
@@ -127,6 +129,8 @@ class GoogleAuthenticator extends AbstractAuthenticator implements Authenticatio
         $this->entityManager->persist($user);
         $this->entityManager->flush();
         $this->basketService->createBasketForUser($user);
+        // Account created with Google on this device: it is the first trusted device.
+        $request->attributes->set('_device_new_account', true);
 
         $welcomeCodeSetting = $this->settingService->getSetting(Setting::WELCOME_PROMO_CODE);
         $promoCode = null;
@@ -193,6 +197,12 @@ class GoogleAuthenticator extends AbstractAuthenticator implements Authenticatio
         // Generate refresh token
         $refreshTokenString = $this->refreshTokenCookieFactory->createForUser($user);
 
+        $body = json_decode((string) $request->getContent(), true);
+        $fingerprint = TrustedDeviceService::fingerprintFrom(\is_array($body) ? ($body['fingerprint'] ?? null) : null);
+        $deviceTrusted = true === $request->attributes->get('_device_new_account')
+            ? null !== $this->trustedDeviceService->enrollOnRegistration($user, $request, $fingerprint)
+            : $this->trustedDeviceService->isTrustedForLogin($user, $request, $fingerprint);
+
         $normalizedUser = $this->objectNormalizer->normalize($user, null, ['groups' => ['user:read', 'user:login:read']]);
 
         // Prepare response with both tokens
@@ -202,6 +212,7 @@ class GoogleAuthenticator extends AbstractAuthenticator implements Authenticatio
             'token_type' => 'Bearer',
             'expires_in' => 3600, // 1 hour in seconds
             'user' => $normalizedUser,
+            'deviceTrusted' => $deviceTrusted,
         ], $refreshTokenString);
     }
 

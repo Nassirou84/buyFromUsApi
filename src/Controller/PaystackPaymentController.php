@@ -7,6 +7,7 @@ use App\Entity\User;
 use App\Repository\BasketRepository;
 use App\Repository\OrderRepository;
 use App\Repository\PaymentMethodRepository;
+use App\Service\DeviceApprovalService;
 use App\Service\OrderService;
 use App\Service\PaymentFinalizationService;
 use App\Service\PaymentMethodService;
@@ -44,6 +45,7 @@ final class PaystackPaymentController extends AbstractController
         private readonly PaymentMethodService $paymentMethodService,
         private readonly PaymentFinalizationService $paymentFinalizer,
         private readonly RateLimiterService $rateLimiter,
+        private readonly DeviceApprovalService $deviceApprovalService,
         private readonly float $savedCardStepUpThreshold = 0.0,
     ) {
     }
@@ -97,6 +99,19 @@ final class PaystackPaymentController extends AbstractController
                 'message' => 'size_required',
                 'basketItemIds' => array_map(static fn ($item) => $item->getId(), $missingSize),
             ], 400);
+        }
+
+        // Device binding: a signed-in customer can only pay from one of their trusted devices.
+        // From any other device the attempt is saved as a BlockedTransaction for a trusted
+        // device to approve or deny, and no order is created. Guests are not affected.
+        $deviceBlock = $this->deviceApprovalService->checkPayment(
+            $currentUser instanceof User ? $currentUser : null,
+            $request,
+            $basket,
+            $checkout,
+        );
+        if (null !== $deviceBlock) {
+            return new JsonResponse($deviceBlock['body'], $deviceBlock['status']);
         }
 
         // Idempotency lock, fast path: a previous attempt with this key already

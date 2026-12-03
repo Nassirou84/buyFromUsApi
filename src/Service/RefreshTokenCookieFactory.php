@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Entity\RefreshToken;
 use DateTimeImmutable;
 use Gesdinet\JWTRefreshTokenBundle\Generator\RefreshTokenGeneratorInterface;
+use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenInterface;
 use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 use function is_array;
@@ -27,15 +30,45 @@ class RefreshTokenCookieFactory
     public function __construct(
         private RefreshTokenGeneratorInterface $refreshTokenGenerator,
         private RefreshTokenManagerInterface $refreshTokenManager,
+        private RequestStack $requestStack,
+        private TrustedDeviceService $trustedDeviceService,
     ) {
     }
 
+    /**
+     * Issues a refresh token bound to the device that signed the current request (if any).
+     */
     public function createForUser(UserInterface $user): string
     {
         $refreshToken = $this->refreshTokenGenerator->createForUserWithTtl($user, self::TTL);
+
+        $request = $this->requestStack->getCurrentRequest();
+        if ($refreshToken instanceof RefreshToken && null !== $request) {
+            $proof = $this->trustedDeviceService->readProof($request);
+            $refreshToken->setDeviceKeyId($proof->valid ? $proof->keyId : null);
+        }
+
         $this->refreshTokenManager->save($refreshToken);
 
         return $refreshToken->getRefreshToken();
+    }
+
+    /**
+     * Whether this refresh token may be used by the device that signed the request: a bound
+     * token only by its own device; an unbound one (issued before device binding, or to a
+     * client that did not sign) only while device binding is not enforced.
+     */
+    public function isUsableFromRequest(RefreshTokenInterface $refreshToken, Request $request): bool
+    {
+        $boundKeyId = $refreshToken instanceof RefreshToken ? $refreshToken->getDeviceKeyId() : null;
+
+        if (null === $boundKeyId) {
+            return !$this->trustedDeviceService->isBindingEnforced();
+        }
+
+        $proof = $this->trustedDeviceService->readProof($request);
+
+        return $proof->valid && null !== $proof->keyId && hash_equals($boundKeyId, $proof->keyId);
     }
 
     /**

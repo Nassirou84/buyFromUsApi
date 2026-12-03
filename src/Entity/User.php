@@ -202,6 +202,16 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     private ?string $twoFactorContactMethod = null;
 
     /**
+     * Hash (password_hash) of the account recovery PIN the customer gives support when they
+     * have lost every trusted device. Never serialized; set and checked by RecoveryPinService.
+     */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $recoveryPinHash = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $recoveryPinSetAt = null;
+
+    /**
      * @var Collection<int, TrustedDevice>
      */
     #[ORM\OneToMany(targetEntity: TrustedDevice::class, mappedBy: 'user')]
@@ -627,6 +637,31 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     }
 
     #[Groups(['user:login:read', 'user:edit'])]
+    public function getRecoveryPinHash(): ?string
+    {
+        return $this->recoveryPinHash;
+    }
+
+    public function setRecoveryPinHash(?string $recoveryPinHash): static
+    {
+        $this->recoveryPinHash = $recoveryPinHash;
+        $this->recoveryPinSetAt = null === $recoveryPinHash ? null : new \DateTimeImmutable();
+
+        return $this;
+    }
+
+    public function getRecoveryPinSetAt(): ?\DateTimeImmutable
+    {
+        return $this->recoveryPinSetAt;
+    }
+
+    /** Exposed as `recoveryPinSet` so clients know whether to suggest setting one. */
+    #[Groups(['user:login:read'])]
+    public function isRecoveryPinSet(): bool
+    {
+        return null !== $this->recoveryPinHash;
+    }
+
     public function isTwoFactor(): ?bool
     {
         return $this->twoFactor;

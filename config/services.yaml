@@ -184,6 +184,37 @@ services:
         arguments:
             $savedCardStepUpThreshold: '%env(float:SAVED_CARD_STEP_UP_THRESHOLD)%'
 
+    # Device binding. Signed-request nonces live in the shared rate-limiter pool (Redis), so
+    # a replayed signature is refused on every API instance.
+    App\Service\TrustedDeviceService:
+        public: true
+        arguments:
+            $nonceCache: '@rate_limiter.cache'
+            $enforced: '%env(bool:DEVICE_BINDING_ENFORCED)%'
+
+    # DEVICE_BINDING_ENFORCED=1: every access and refresh token only works from the device key
+    # it was issued to, a signed-in customer can only pay from a trusted device, and clients
+    # that do not sign their requests cannot sign in. Set it to 0 only as a temporary bridge
+    # while a client (the mobile app) does not sign yet: unsigned clients then get unbound
+    # tokens and may pay, which anyone could use to bypass the protection.
+    # Waiting period before a device confirmed by email (account with no trusted device) or
+    # recovered by support becomes trusted. DEVICE_ALERT_TEMPLATE_ID: Brevo template for the
+    # security alert email (params: full_name, device_name, trusted_at, reason, security_url,
+    # website_name); leave empty to alert in-app / push only.
+    App\Service\DeviceTrustScheduler:
+        public: true
+        arguments:
+            $waitHours: '%env(int:DEVICE_TRUST_WAIT_HOURS)%'
+            $alertTemplateId: '%env(DEVICE_ALERT_TEMPLATE_ID)%'
+            $frontendUrl: '%env(FRONTEND_URL)%'
+            $websiteName: '%env(WEBSITE_NAME)%'
+
+    App\Service\DeviceApprovalService:
+        public: true
+        arguments:
+            $enforced: '%env(bool:DEVICE_BINDING_ENFORCED)%'
+            $currency: '%env(TARGET_CURRENCY)%'
+
     gesdinet.jwtrefreshtoken:
         class: Gesdinet\JWTRefreshTokenBundle\Service\RefreshToken
         arguments:

@@ -20,7 +20,8 @@ final class PaymentMethodService
     private readonly EntityManagerInterface $entityManagerInterface,
     private readonly GoogleKmsService $googleKmsService,
     private readonly SecretManagerService $secretManager,
-    private PaymentMethodRepository $paymentMethodRepository
+    private PaymentMethodRepository $paymentMethodRepository,
+    private RecoveryPinService $recoveryPinService,
   ) {
   }
 
@@ -206,6 +207,9 @@ final class PaymentMethodService
     $paymentMethod->setExpiryYear($authorization['exp_year'] ?? null);
 
     $this->save($paymentMethod);
+
+    // The account now holds a saved card: suggest a recovery PIN if it has none.
+    $this->recoveryPinService->suggestIfMissing($user);
 
     return $paymentMethod;
   }
