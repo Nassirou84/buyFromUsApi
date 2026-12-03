@@ -11,6 +11,12 @@ use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Groups;
 use Symfony\Component\Serializer\Attribute\SerializedName;
 
+/*
+ * Card details (last four digits, expiry) are in the `payment_method:read:details` group,
+ * which PaymentMethodContextBuilder adds only for requests signed by a TRUSTED device of the
+ * user. Any other device sees just the brand, type and default flag: the last four digits
+ * are also a support recovery check, so they must not be readable from an untrusted device.
+ */
 #[ApiResource(
     operations: [
         new GetCollection(
@@ -60,7 +66,7 @@ class PaymentMethod
     private ?string $cardSignature = null;
 
     #[ORM\Column(length: 255, nullable: true)]
-    #[Groups(['payment_method:read'])]
+    #[Groups(['payment_method:read:details'])]
     private ?string $cardLast4 = null;
 
     #[ORM\Column(length: 255, nullable: true)]
@@ -83,11 +89,11 @@ class PaymentMethod
     private ?User $customer = null;
 
     #[ORM\Column(length: 255, nullable: true)]
-    #[Groups(['payment_method:read'])]
+    #[Groups(['payment_method:read:details'])]
     private ?string $expiryMonth = null;
 
     #[ORM\Column(length: 255, nullable: true)]
-    #[Groups(['payment_method:read'])]
+    #[Groups(['payment_method:read:details'])]
     private ?string $expiryYear = null;
 
     public function __construct()

@@ -46,6 +46,7 @@ final class OrderService
         private WorkflowRegistry $workflowRegistry,
         private CacheInterface $cache,
         private StoreCreditService $storeCreditService,
+        private DealService $dealService,
     ) {
     }
 
@@ -191,15 +192,21 @@ final class OrderService
 
         // Subtotal from the current variant-aware unit price of each line, so the price actually
         // charged for the selected variant is what the totals are built on.
+        // Lines bought at a deal price take no promo code on top: the code only discounts the others.
         $subtotal = 0.0;
+        $promoEligibleSubtotal = 0.0;
         foreach ($basket->getBasketItems() as $item) {
-            $subtotal += $item->getUnitPrice() * $item->getQuantity();
+            $lineTotal = $item->getUnitPrice() * $item->getQuantity();
+            $subtotal += $lineTotal;
+            if (null === $item->getDealItem()) {
+                $promoEligibleSubtotal += $lineTotal;
+            }
         }
 
         $discountAmount = 0.0;
-        $promoCodeApplicable = $promoCode && $this->promoCodeService->checkPromoCode($promoCode, $basket);
+        $promoCodeApplicable = $promoCode && $promoEligibleSubtotal > 0 && $this->promoCodeService->checkPromoCode($promoCode, $basket);
         if ($promoCodeApplicable) {
-            $discountAmount = $this->promoCodeService->discountedAmountForAmount($promoCode, $subtotal);
+            $discountAmount = $this->promoCodeService->discountedAmountForAmount($promoCode, $promoEligibleSubtotal);
         }
         $totalAfterDiscount = $subtotal - $discountAmount;
 
@@ -268,6 +275,7 @@ final class OrderService
                 $orderItem->setProduct($item->getProduct());
                 $orderItem->setQuantity($item->getQuantity());
                 $orderItem->setUnitPrice($item->getUnitPrice());
+                $orderItem->setDealItem($item->getDealItem());
                 $orderItem->setVariant($item->getVariant());
                 $orderItem->setSize($item->getSize());
                 $orderItem->setStatus(OrderItem::STATUS_PENDING);
@@ -403,6 +411,13 @@ final class OrderService
             $order->setIsPaidSuccessfully(true);
             $this->entityManager->persist($order);
             $this->entityManager->flush();
+            // Paid once: the units bought at a deal price now count against its quantity limit.
+            foreach ($order->getProducts() as $orderItem) {
+                $dealItem = $orderItem->getDealItem();
+                if (null !== $dealItem) {
+                    $this->dealService->recordSale($dealItem, (int) $orderItem->getQuantity());
+                }
+            }
         }
         return $order;
     }

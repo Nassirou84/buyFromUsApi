@@ -224,7 +224,7 @@ class ProductService
             $candidatesForDeletion = array_merge($candidatesForDeletion, $this->syncPhotos($product, $data['images']));
         }
         foreach ($newImageFiles as $file) {
-            $this->photoService->createPhotoForProduct($product, $this->gcsUploaderService->upload($file));
+            $this->photoService->createPhotoForProduct($product, $this->gcsUploaderService->upload($file), flush: false);
         }
 
         $this->entityManagerInterface->flush();
@@ -307,6 +307,9 @@ class ProductService
         }
         if (array_key_exists('showConditionChart', $data)) {
             $product->setShowConditionChart(filter_var($data['showConditionChart'], FILTER_VALIDATE_BOOLEAN));
+        }
+        if (array_key_exists('extendedWarranty', $data)) {
+            $product->setExtendedWarranty(filter_var($data['extendedWarranty'], FILTER_VALIDATE_BOOLEAN));
         }
         // Size selection; assertValid() rejects an unknown sizeType or sizeSupport without one.
         if (array_key_exists('sizeSupport', $data)) {
@@ -420,8 +423,9 @@ class ProductService
                 $removed[] = $url;
             }
         }
+        // Saved with the rest of the edit (editProduct flushes once).
         foreach ($newUrls as $url) {
-            $this->photoService->createPhotoForProduct($product, $url);
+            $this->photoService->createPhotoForProduct($product, $url, flush: false);
         }
         if (null !== $coverUrl) {
             foreach ($product->getPhotos() as $photo) {

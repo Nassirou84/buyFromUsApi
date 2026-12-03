@@ -26,12 +26,14 @@ use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Serializer\Attribute\Groups;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ApiResource(
     operations: [
         new Post(
             processor: RegisterStateProcessor::class,
             denormalizationContext: ['groups' => ['user:create']],
+            validationContext: ['groups' => ['user:create']],
         ),
         new GetCollection(
             security: "is_granted('ROLE_ADMIN')",
@@ -101,8 +103,13 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     /** @phpstan-ignore-next-line */
     private ?int $id = null;
 
+    // Checked on sign-up only (group user:create), so a profile edit still saves for an older account whose
+    // address is malformed. Paystack rejects addresses without a domain ending (`name@gmail`).
     #[ORM\Column(length: 180)]
     #[Groups(['user:create', 'user:login:read', 'user:admin:read'])]
+    #[Assert\NotBlank(groups: ['user:create'])]
+    #[Assert\Email(mode: Assert\Email::VALIDATION_MODE_HTML5, groups: ['user:create'])]
+    #[Assert\Length(max: 180, groups: ['user:create'])]
     private ?string $email = null;
 
     /**
@@ -200,6 +207,16 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(length: 10, nullable: true)]
     #[Groups(['user:login:read', 'user:edit'])]
     private ?string $twoFactorContactMethod = null;
+
+    /**
+     * Hash (password_hash) of the account recovery PIN the customer gives support when they
+     * have lost every trusted device. Never serialized; set and checked by RecoveryPinService.
+     */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $recoveryPinHash = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $recoveryPinSetAt = null;
 
     /**
      * @var Collection<int, TrustedDevice>
@@ -627,6 +644,31 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     }
 
     #[Groups(['user:login:read', 'user:edit'])]
+    public function getRecoveryPinHash(): ?string
+    {
+        return $this->recoveryPinHash;
+    }
+
+    public function setRecoveryPinHash(?string $recoveryPinHash): static
+    {
+        $this->recoveryPinHash = $recoveryPinHash;
+        $this->recoveryPinSetAt = null === $recoveryPinHash ? null : new \DateTimeImmutable();
+
+        return $this;
+    }
+
+    public function getRecoveryPinSetAt(): ?\DateTimeImmutable
+    {
+        return $this->recoveryPinSetAt;
+    }
+
+    /** Exposed as `recoveryPinSet` so clients know whether to suggest setting one. */
+    #[Groups(['user:login:read'])]
+    public function isRecoveryPinSet(): bool
+    {
+        return null !== $this->recoveryPinHash;
+    }
+
     public function isTwoFactor(): ?bool
     {
         return $this->twoFactor;

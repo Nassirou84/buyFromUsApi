@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Service;
 
 use App\Entity\Category;
+use App\Entity\DealCampaign;
+use App\Entity\DealItem;
 use App\Entity\Photo;
 use App\Entity\Product;
 use App\Entity\Subcategory;
@@ -14,11 +16,18 @@ use App\MessageHandler\IndexProductMessageHandler;
 use App\MessageHandler\RemoveProductFromIndexMessageHandler;
 use App\Repository\ProductRepository;
 use App\Service\ElasticsearchService;
+use App\Service\GcsUploaderService;
 use App\Service\ProductSearchDocumentBuilder;
+use App\Service\ProductService;
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+
+use function sprintf;
 
 /**
  * Saving products queues their (re)indexing in Elasticsearch through Messenger, and the handlers send them.
@@ -47,6 +56,11 @@ final class ProductSearchIndexSyncTest extends KernelTestCase
     {
         $queued = array_map(static function ($envelope): string {
             $message = $envelope->getMessage();
+            // A delayed re-index shows its delay rounded to the hour, e.g. "index P-1 in 48h".
+            $delay = $envelope->last(DelayStamp::class)?->getDelay();
+            if (null !== $delay && $message instanceof IndexProductMessage) {
+                return sprintf('index %s in %dh', $message->uid, (int) round($delay / 3600000));
+            }
 
             return match (true) {
                 $message instanceof IndexProductMessage => 'index ' . $message->uid,
@@ -107,6 +121,139 @@ final class ProductSearchIndexSyncTest extends KernelTestCase
         $this->em->persist((new Photo())->setUrl('https://cdn.test/a.jpg')->setProduct($product));
         $this->em->flush();
 
+        self::assertSame(['index P-1'], $this->queued());
+    }
+
+    /**
+     * A product with photos A (cover) and B, edited from the manager with $images (the first is the cover). Returns
+     * what was queued and the cover the re-built document holds.
+     *
+     * @param list<string> $images
+     *
+     * @return array{0: list<string>, 1: ?string}
+     */
+    private function editImages(array $images): array
+    {
+        // Removed photos are deleted from the bucket: no Cloud Storage in tests.
+        static::getContainer()->set(GcsUploaderService::class, $this->createStub(GcsUploaderService::class));
+
+        // A valid slug: editProduct validates the product.
+        $this->em->persist($product = $this->product('P-1')->setSlug('product-p-1'));
+        $this->em->persist((new Photo())->setUrl('https://cdn.test/a.jpg')->setIsCover(true)->setProduct($product));
+        $this->em->persist((new Photo())->setUrl('https://cdn.test/b.jpg')->setIsCover(false)->setProduct($product));
+        $this->em->flush();
+        $this->em->clear();
+        $this->queued();
+
+        $product = $this->em->getRepository(Product::class)->findOneBy(['uid' => 'P-1']);
+        static::getContainer()->get(ProductService::class)->editProduct($product, ['images' => $images]);
+        $queued = $this->queued();
+
+        // What the worker sends: the document built from the saved product.
+        $this->em->clear();
+        $saved = $this->em->getRepository(Product::class)->findOneBy(['uid' => 'P-1']);
+
+        return [$queued, (new ProductSearchDocumentBuilder())->build($saved)['coverImage']];
+    }
+
+    public function testChoosingAnotherCoverReindexesTheProduct(): void
+    {
+        self::assertSame([['index P-1'], 'https://cdn.test/b.jpg'], $this->editImages(['https://cdn.test/b.jpg', 'https://cdn.test/a.jpg']));
+    }
+
+    public function testRemovingTheCoverReindexesTheProduct(): void
+    {
+        self::assertSame([['index P-1'], 'https://cdn.test/b.jpg'], $this->editImages(['https://cdn.test/b.jpg']));
+    }
+
+    public function testANewCoverImageReindexesTheProduct(): void
+    {
+        self::assertSame([['index P-1'], 'https://cdn.test/new.jpg'], $this->editImages(['https://cdn.test/new.jpg', 'https://cdn.test/a.jpg']));
+    }
+
+    public function testRemovingEveryPhotoReindexesTheProduct(): void
+    {
+        self::assertSame([['index P-1'], null], $this->editImages([]), 'the old cover must not stay in the index');
+    }
+
+    public function testInsideATransactionTheReindexIsQueuedOnlyOnceCommitted(): void
+    {
+        $queuedBeforeCommit = null;
+        $this->em->wrapInTransaction(function () use (&$queuedBeforeCommit): void {
+            $this->em->persist($product = $this->product('P-1'));
+            $this->em->flush();
+            $this->em->persist((new Photo())->setUrl('https://cdn.test/a.jpg')->setProduct($product));
+            $this->em->flush();
+            $queuedBeforeCommit = $this->queued();
+        });
+
+        self::assertSame([], $queuedBeforeCommit, 'a worker would not find the product yet');
+        self::assertSame(['index P-1'], $this->queued(), 'once, after the commit');
+    }
+
+    public function testARolledBackTransactionQueuesNothing(): void
+    {
+        try {
+            $this->em->wrapInTransaction(function (): void {
+                $this->em->persist($this->product('P-1'));
+                $this->em->flush();
+                throw new RuntimeException('publish failed');
+            });
+        } catch (RuntimeException) {
+        }
+        self::assertSame([], $this->queued());
+
+        // Nothing of the rolled-back transaction leaks into the next one (same listener; the failure closed the manager).
+        $categoryId = $this->category->getId();
+        $this->em = static::getContainer()->get('doctrine')->resetManager();
+        $this->category = $this->em->find(Category::class, $categoryId);
+        $this->em->wrapInTransaction(function (): void {
+            $this->em->persist($this->product('P-2'));
+        });
+        self::assertSame(['index P-2'], $this->queued());
+    }
+
+    public function testANestedTransactionWaitsForTheOuterCommit(): void
+    {
+        $connection = $this->em->getConnection();
+        $connection->beginTransaction();
+        $this->em->wrapInTransaction(function (): void {
+            $this->em->persist($this->product('P-1'));
+        });
+        self::assertSame([], $this->queued(), 'the inner commit is only a savepoint');
+
+        $connection->commit();
+        self::assertSame(['index P-1'], $this->queued());
+    }
+
+    public function testADealReindexesItsProductNowAndWhenItStartsAndEnds(): void
+    {
+        $this->em->persist($product = $this->product('P-1'));
+        $campaign = (new DealCampaign())->setTitle('Soldes')->setSlug('soldes')
+            ->setStartsAt(new DateTimeImmutable('+24 hours'))->setEndsAt(new DateTimeImmutable('+72 hours'));
+        $this->em->persist($campaign);
+        $this->em->flush();
+        $this->queued();
+
+        $item = new DealItem($campaign, $product, 20);
+        $campaign->getItems()->add($item);
+        $this->em->persist($item);
+        $this->em->flush();
+        self::assertSame(['index P-1', 'index P-1 in 24h', 'index P-1 in 72h'], $this->queued());
+
+        // New dates: re-index now and at the new boundaries (the old delayed ones only re-index for nothing).
+        $campaign->setEndsAt(new DateTimeImmutable('+96 hours'));
+        $this->em->flush();
+        self::assertSame(['index P-1', 'index P-1 in 24h', 'index P-1 in 96h'], $this->queued());
+
+        // Deactivated: its price changes now, nothing to schedule.
+        $campaign->setIsActive(false);
+        $this->em->flush();
+        self::assertSame(['index P-1'], $this->queued());
+
+        $campaign->getItems()->removeElement($item);
+        $this->em->remove($item);
+        $this->em->flush();
         self::assertSame(['index P-1'], $this->queued());
     }
 

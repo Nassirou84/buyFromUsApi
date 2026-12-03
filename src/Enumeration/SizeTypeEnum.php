@@ -4,15 +4,23 @@ declare(strict_types=1);
 
 namespace App\Enumeration;
 
+use function is_float;
+use function is_int;
+use function is_string;
+
 /**
  * Kind of size a product is sold in, set by the admin when Product::sizeSupport is on.
  * Clothing and pants sizes follow US conventions (catalog sourced from US retailers); shoe sizes show EU and US.
+ * Values are stored in Product::sizeType (20 characters at most).
  */
 enum SizeTypeEnum: string
 {
     case CLOTHING = 'clothing';
     case PANTS = 'pants';
     case SHOE = 'shoe';
+    case BABY_CLOTHING = 'baby_clothing';
+    case KIDS_CLOTHING = 'kids_clothing';
+    case KIDS_SHOE = 'kids_shoe';
 
     /**
      * The sizes a customer can pick for this type, in display order.
@@ -31,8 +39,44 @@ enum SizeTypeEnum: string
                 array_keys(self::SHOE_EU_TO_US),
                 self::SHOE_EU_TO_US,
             ),
+            // Newborn, then age in months
+            self::BABY_CLOTHING => ['NB', '0-3M', '3-6M', '6-9M', '9-12M', '12-18M', '18-24M'],
+            // US toddler sizes (2T = 2 years), then kids sizes (about the age, up to 16)
+            self::KIDS_CLOTHING => ['2T', '3T', '4T', '5T', '6', '7', '8', '10', '12', '14', '16'],
+            // EU size with its US kids equivalent: C = toddler/little kid, Y = youth, e.g. "28EU/11C"
+            self::KIDS_SHOE => array_map(
+                static fn (int $eu, string $us): string => $eu . 'EU/' . $us,
+                array_keys(self::KIDS_SHOE_EU_TO_US),
+                self::KIDS_SHOE_EU_TO_US,
+            ),
         };
     }
+
+    /**
+     * EU kids shoe size => US kids equivalent (usual retailer chart; brands vary by half a size).
+     */
+    private const KIDS_SHOE_EU_TO_US = [
+        16 => '1C',
+        17 => '2C',
+        18 => '3C',
+        19 => '4C',
+        20 => '5C',
+        21 => '5.5C',
+        22 => '6.5C',
+        23 => '7C',
+        24 => '8C',
+        25 => '8.5C',
+        26 => '9.5C',
+        27 => '10C',
+        28 => '11C',
+        29 => '11.5C',
+        30 => '12.5C',
+        31 => '13C',
+        32 => '1Y',
+        33 => '2Y',
+        34 => '2.5Y',
+        35 => '3.5Y',
+    ];
 
     /**
      * EU shoe size => US men's equivalent.

@@ -37,6 +37,23 @@ class PriceCalculator
         return self::TOP_TIER_MARGIN;
     }
 
+    /**
+     * The largest whole discount (%) on $basePrice's selling price that still covers its cost: what the retailer is
+     * paid (basePrice converted), once the tax is taken out of the discounted price. 0 when even the normal price
+     * does not cover it.
+     */
+    public static function maxDiscountWithoutLoss(float $basePrice): int
+    {
+        $price = self::calculate($basePrice);
+        if ($basePrice <= 0 || $price <= 0) {
+            return 0;
+        }
+        $taxRate = self::$currencyProvider?->getTaxRate() ?? self::TAX_RATE;
+        $cost = $basePrice * (self::$currencyProvider?->getRate() ?? 600);
+
+        return max(0, (int) floor((1 - $cost * (1 + $taxRate) / $price) * 100));
+    }
+
     public static function calculate(float $basePrice): float
     {
         $taxRate = self::$currencyProvider?->getTaxRate() ?? self::TAX_RATE;

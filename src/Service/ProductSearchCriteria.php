@@ -7,6 +7,7 @@ namespace App\Service;
 use function array_slice;
 use function array_unique;
 use function array_values;
+use function get_object_vars;
 use function in_array;
 use function is_array;
 use function is_numeric;
@@ -22,7 +23,9 @@ final class ProductSearchCriteria
     public const ORDER_NEWEST = 'newest';
     public const ORDER_PRICE_ASC = 'price_asc';
     public const ORDER_PRICE_DESC = 'price_desc';
-    public const ORDERS = [self::ORDER_RELEVANCE, self::ORDER_NEWEST, self::ORDER_PRICE_ASC, self::ORDER_PRICE_DESC];
+    /** Biggest deal discount first. */
+    public const ORDER_DISCOUNT = 'discount';
+    public const ORDERS = [self::ORDER_RELEVANCE, self::ORDER_NEWEST, self::ORDER_PRICE_ASC, self::ORDER_PRICE_DESC, self::ORDER_DISCOUNT];
 
     public const DEFAULT_ITEMS_PER_PAGE = 12;
     public const MAX_ITEMS_PER_PAGE = 48;
@@ -45,6 +48,15 @@ final class ProductSearchCriteria
         /** @var list<string> */
         public readonly array $sizes = [],
         public readonly bool $acceptReturn = false,
+        public readonly bool $extendedWarranty = false,
+        /** Products on a live deal only. */
+        public readonly bool $onDeal = false,
+        /** The products of this deal campaign (its slug), for its storefront page. */
+        public readonly ?string $deal = null,
+        /** The products of this collection (its id), for its storefront page. */
+        public readonly ?int $collection = null,
+        /** @var list<int>|null only these product ids: the collection's, resolved by the controller (null: no restriction) */
+        public readonly ?array $productIds = null,
         public readonly string $order = self::ORDER_RELEVANCE,
         public readonly int $page = 1,
         public readonly int $itemsPerPage = self::DEFAULT_ITEMS_PER_PAGE,
@@ -75,10 +87,24 @@ final class ProductSearchCriteria
             brands: self::strings($params['brand'] ?? null),
             sizes: self::strings($params['size'] ?? null),
             acceptReturn: self::flag($params['acceptReturn'] ?? null),
+            extendedWarranty: self::flag($params['extendedWarranty'] ?? null),
+            onDeal: self::flag($params['onDeal'] ?? null),
+            deal: self::string($params['deal'] ?? null),
+            collection: is_numeric($params['collection'] ?? null) && (int) $params['collection'] > 0 ? (int) $params['collection'] : null,
             order: $order,
             page: max(1, (int) (self::string($params['page'] ?? null) ?? 1)),
             itemsPerPage: min(self::MAX_ITEMS_PER_PAGE, max(1, (int) (self::string($params['itemsPerPage'] ?? null) ?? self::DEFAULT_ITEMS_PER_PAGE))),
         );
+    }
+
+    /**
+     * The same criteria limited to these products (a collection's).
+     *
+     * @param list<int> $productIds
+     */
+    public function withProductIds(array $productIds): self
+    {
+        return new self(...[...get_object_vars($this), 'productIds' => $productIds]);
     }
 
     private static function string(mixed $value): ?string

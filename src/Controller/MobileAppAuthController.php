@@ -105,6 +105,9 @@ final class MobileAppAuthController extends AbstractController
         // Roles are forced to ROLE_USER inside createUser(); client-supplied roles are never read.
         $user = $userService->createUser($user);
 
+        // The device the account is created on becomes its first trusted device.
+        $this->trustedDeviceService->enrollOnRegistration($user, $request, is_array($data['fingerprint'] ?? null) ? $data['fingerprint'] : []);
+
         return $this->authenticated($request, $user, 'Registration successful', 201);
     }
 
@@ -133,7 +136,9 @@ final class MobileAppAuthController extends AbstractController
             return $this->json(['message' => 'Invalid credentials'], 401);
         }
 
-        if ($user->isTwoFactor() && !$this->trustedDeviceService->isDeviceTrusted((string) ($fingerprint['visitorId'] ?? ''), $user)) {
+        $deviceTrusted = $this->trustedDeviceService->isTrustedForLogin($user, $request, $fingerprint);
+
+        if ($user->isTwoFactor() && !$deviceTrusted) {
             $this->sendTwoFactorCode($user, $fingerprint);
 
             return $this->json([
@@ -176,10 +181,7 @@ final class MobileAppAuthController extends AbstractController
             return $this->json(['message' => 'Invalid or expired auth code'], 403);
         }
 
-        $visitorId = (string) ($fingerprint['visitorId'] ?? '');
-        if ('' !== $visitorId && !$this->trustedDeviceService->isDeviceTrusted($visitorId, $user)) {
-            $this->trustedDeviceService->createTrustedDeviceEntry($fingerprint, $user);
-        }
+        $this->trustedDeviceService->trustAfterSecondFactor($user, $request, $fingerprint);
         $this->authCodeService->removeAuthCode($user->getId());
 
         return $this->authenticated($request, $user, 'Authentication successful');
@@ -234,6 +236,11 @@ final class MobileAppAuthController extends AbstractController
 
         if (!$refreshToken || !$refreshToken->isValid()) {
             return $this->json(['message' => 'Invalid or expired refresh token'], 401);
+        }
+
+        // Device binding: a refresh token only works from the device it was issued to.
+        if (!$this->refreshTokenFactory->isUsableFromRequest($refreshToken, $request)) {
+            return $this->json(['message' => 'refresh_token_device_mismatch'], 401);
         }
 
         $user = $userProvider->loadUserByIdentifier($refreshToken->getUsername());

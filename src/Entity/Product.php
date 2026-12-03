@@ -37,6 +37,9 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
         new GetCollection(
             normalizationContext: ['groups' => ['product:read']],
             paginationItemsPerPage: 12,
+            // The storefront listing asks for its page size (?itemsPerPage=25), like the search; 12 for everyone else.
+            paginationClientItemsPerPage: true,
+            paginationMaximumItemsPerPage: 48,
             filters: ['products.search_filter', 'products.boolean_filter', 'products.order_filter', 'products.date_filter', ProductKeywordFilter::class, ProductPriceRangeFilter::class, ProductNewArrivalsFilter::class],
         ),
         new GetCollection(
@@ -230,6 +233,13 @@ class Product
     private ?bool $showConditionChart = null;
 
     /**
+     * Set by the admin: the product is covered by an extended warranty (shown on the product page).
+     */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:details', 'product:read'])]
+    private ?bool $extendedWarranty = null;
+
+    /**
      * Set by the admin: the customer must pick a size (of type $sizeType) to add this product to the basket.
      */
     #[ORM\Column(nullable: true)]
@@ -280,6 +290,10 @@ class Product
     #[ORM\OneToMany(targetEntity: Rating::class, mappedBy: 'product', orphanRemoval: true)]
     private Collection $ratings;
 
+    /** @var Collection<int, DealItem> the product in deal campaigns (one live at a time) */
+    #[ORM\OneToMany(targetEntity: DealItem::class, mappedBy: 'product')]
+    private Collection $dealItems;
+
     #[ORM\Column(nullable: true)]
     #[Groups(['product:read:details', 'product:read'])]
     private ?int $productRate = null;
@@ -315,7 +329,9 @@ class Product
         $this->sellerChoice = false;
         $this->sizeSupport = false;
         $this->showConditionChart = false;
+        $this->extendedWarranty = false;
         $this->ratings = new ArrayCollection();
+        $this->dealItems = new ArrayCollection();
         $this->relatedProducts = new ArrayCollection();
         $this->carCompatibilities = new ArrayCollection();
     }
@@ -595,6 +611,7 @@ class Product
         }
 
         $multiplier = $this->getRetailMultiplier();
+        $deal = $this->getActiveDealItem();
 
         // Main item's markdown, e.g. 1.25 when it was 25% more expensive. Null when there is none.
         $actualPrice = $this->getActualPrice();
@@ -603,7 +620,7 @@ class Product
             ? $lastPrice / $actualPrice
             : null;
 
-        return array_map(static function (mixed $variant) use ($multiplier, $markdown): mixed {
+        return array_map(static function (mixed $variant) use ($multiplier, $markdown, $deal): mixed {
             if (!is_array($variant)) {
                 return $variant;
             }
@@ -624,6 +641,8 @@ class Product
             $variant['previousPrice'] = null !== $markdown && null !== $variant['actualPrice']
                 ? round($variant['actualPrice'] * $markdown)
                 : null;
+            // The variant's price while the product's deal is live; actualPrice stays the normal price.
+            $variant['dealPrice'] = null !== $deal && null !== $variant['actualPrice'] ? $deal->apply((float) $variant['actualPrice']) : null;
 
             return $variant;
         }, $this->variants);
@@ -686,6 +705,77 @@ class Product
      *
      * @param array<string, mixed>|null $variant
      */
+    /**
+     * The product's live deal, when $quantity units can be bought at its price now (or at $at).
+     */
+    public function getActiveDealItem(int $quantity = 1, ?\DateTimeInterface $at = null): ?DealItem
+    {
+        foreach ($this->dealItems as $item) {
+            if ($item->isAvailableFor($quantity, $at)) {
+                return $item;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The price while a deal is live (actualPrice minus the deal's percentage), null otherwise. actualPrice itself
+     * always stays the normal price.
+     */
+    #[Groups(['product:read', 'product:read:details'])]
+    public function getDealPrice(): ?float
+    {
+        $deal = $this->getActiveDealItem();
+        $price = $this->getActualPrice();
+
+        return null !== $deal && null !== $price ? $deal->apply($price) : null;
+    }
+
+    /**
+     * The live deal for the storefront: percentage, end, units left at the deal price (null: no limit), campaign.
+     *
+     * @return array{percent: int, endsAt: ?string, remaining: ?int, campaign: array{id: ?int, title: ?string, slug: ?string, color: string}}|null
+     */
+    #[Groups(['product:read', 'product:read:details'])]
+    public function getDeal(): ?array
+    {
+        $deal = $this->getActiveDealItem();
+        if (null === $deal) {
+            return null;
+        }
+        $campaign = $deal->getCampaign();
+
+        return [
+            'percent' => $deal->getDiscountPercent(),
+            'endsAt' => $campaign->getEndsAt()?->format(\DateTimeInterface::ATOM),
+            'remaining' => $deal->getRemainingQuantity(),
+            'campaign' => ['id' => $campaign->getId(), 'title' => $campaign->getTitle(), 'slug' => $campaign->getSlug(), 'color' => $campaign->getColor()],
+        ];
+    }
+
+    /**
+     * What a customer pays for one unit of $variant when buying $quantity: the deal price while the deal is live and
+     * has enough units left for the whole line, else the normal price.
+     *
+     * @param array<string, mixed>|null $variant
+     */
+    public function getEffectivePriceForVariant(?array $variant, int $quantity = 1): ?float
+    {
+        $price = $this->getActualPriceForVariant($variant);
+        $deal = $this->getActiveDealItem($quantity);
+
+        return null !== $deal && null !== $price ? $deal->apply($price) : $price;
+    }
+
+    /**
+     * @return Collection<int, DealItem>
+     */
+    public function getDealItems(): Collection
+    {
+        return $this->dealItems;
+    }
+
     public function getActualPriceForVariant(?array $variant): ?float
     {
         $needle = self::getVariantLabel($variant);
@@ -709,6 +799,18 @@ class Product
     public function setShowConditionChart(?bool $showConditionChart): static
     {
         $this->showConditionChart = $showConditionChart;
+
+        return $this;
+    }
+
+    public function isExtendedWarranty(): ?bool
+    {
+        return $this->extendedWarranty;
+    }
+
+    public function setExtendedWarranty(?bool $extendedWarranty): static
+    {
+        $this->extendedWarranty = $extendedWarranty;
 
         return $this;
     }
@@ -794,6 +896,19 @@ class Product
         if (true === $this->sizeSupport && null === $this->sizeType) {
             $context->buildViolation('A size type is required when size support is enabled.')
                 ->atPath('sizeType')
+                ->addViolation();
+        }
+    }
+
+    /**
+     * Flot Care: used products are only covered by the 10-day return, never by the extended warranty.
+     */
+    #[Assert\Callback]
+    public function validateExtendedWarranty(ExecutionContextInterface $context): void
+    {
+        if (true === $this->extendedWarranty && self::PRODUCT_CONDITION_USED === $this->productCondition) {
+            $context->buildViolation('A used product cannot have an extended warranty.')
+                ->atPath('extendedWarranty')
                 ->addViolation();
         }
     }

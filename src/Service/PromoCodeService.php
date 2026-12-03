@@ -120,7 +120,8 @@ class PromoCodeService
       return 0.0;
     }
     $discount = (float) $promoCodeEntity->getDiscount();
-    $totalAmount = $basket->getTotalAmount();
+    // Deal lines take no promo code on top (same rule as checkout, OrderService::createPendingOrder).
+    $totalAmount = $basket->getPromoEligibleAmount();
     if ($promoCodeEntity->getType() === PromoCode::TYPE_FIXED) {
       return min($discount, $totalAmount);
     }

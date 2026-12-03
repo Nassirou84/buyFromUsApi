@@ -7,6 +7,7 @@ use App\Entity\User;
 use App\Repository\BasketRepository;
 use App\Repository\OrderRepository;
 use App\Repository\PaymentMethodRepository;
+use App\Service\DeviceApprovalService;
 use App\Service\OrderService;
 use App\Service\PaymentFinalizationService;
 use App\Service\PaymentMethodService;
@@ -21,6 +22,8 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
+use Symfony\Component\Validator\Constraints\Email;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 #[Route('api/paystack')]
 final class PaystackPaymentController extends AbstractController
@@ -44,6 +47,8 @@ final class PaystackPaymentController extends AbstractController
         private readonly PaymentMethodService $paymentMethodService,
         private readonly PaymentFinalizationService $paymentFinalizer,
         private readonly RateLimiterService $rateLimiter,
+        private readonly DeviceApprovalService $deviceApprovalService,
+        private readonly ValidatorInterface $validator,
         private readonly float $savedCardStepUpThreshold = 0.0,
     ) {
     }
@@ -97,6 +102,19 @@ final class PaystackPaymentController extends AbstractController
                 'message' => 'size_required',
                 'basketItemIds' => array_map(static fn ($item) => $item->getId(), $missingSize),
             ], 400);
+        }
+
+        // Device binding: a signed-in customer can only pay from one of their trusted devices.
+        // From any other device the attempt is saved as a BlockedTransaction for a trusted
+        // device to approve or deny, and no order is created. Guests are not affected.
+        $deviceBlock = $this->deviceApprovalService->checkPayment(
+            $currentUser instanceof User ? $currentUser : null,
+            $request,
+            $basket,
+            $checkout,
+        );
+        if (null !== $deviceBlock) {
+            return new JsonResponse($deviceBlock['body'], $deviceBlock['status']);
         }
 
         // Idempotency lock, fast path: a previous attempt with this key already
@@ -239,6 +257,17 @@ final class PaystackPaymentController extends AbstractController
             );
         }
 
+        // Paystack rejects a malformed address ("email" must be a valid email). Accounts created
+        // before sign-up checked the format can still hold one, so stop here with a clear reason.
+        if (\count($this->validator->validate($email, new Email(mode: Email::VALIDATION_MODE_HTML5))) > 0) {
+            $this->orderService->cleanupFailedOrder($order);
+
+            return new JsonResponse(
+                ['success' => false, 'message' => 'checkout_email_invalid'],
+                422
+            );
+        }
+
         // The customer picked one of their saved payment methods.
         if (null !== $savedPaymentMethodId) {
             $savedMethod = $this->paymentMethodRepository->findOneBy([
@@ -362,18 +391,13 @@ final class PaystackPaymentController extends AbstractController
                 orderUid: $order->getUid()
             );
         } catch (\Exception $e) {
-            // TEMPORARY DEBUG: this project has no logging configured (MonologBundle
-            // is not enabled), so write to PHP's error log and surface the real
-            // Paystack reason in the response. Revert once the cause is known.
+            // No logger is configured (MonologBundle is not enabled), so keep Paystack's reason in
+            // PHP's error log; the client only gets the generic code.
             error_log('[paystack-init] order=' . $order->getUid() . ' error=' . $e->getMessage());
             $this->orderService->cleanupFailedOrder($order);
 
             return new JsonResponse(
-                [
-                    'success' => false,
-                    'message' => 'paystack_initialization_failed',
-                    'debug' => $e->getMessage(),
-                ],
+                ['success' => false, 'message' => 'paystack_initialization_failed'],
                 Response::HTTP_BAD_GATEWAY
             );
         }

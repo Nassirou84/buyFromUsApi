@@ -9,10 +9,14 @@ use App\Repository\WishlistRepository;
 use DateTime;
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
+use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
 class WishlistService
 {
+    /** A customer's wishlist holds at most this many products (the storefront checks it too). */
+    public const MAX_ITEMS = 20;
+
     public function __construct(
         private WishlistRepository $wishlistRepository,
         private EntityManagerInterface $entityManagerInterface,
@@ -36,6 +40,9 @@ class WishlistService
         ]);
         if ($existingWishlist) {
             throw new Exception('Votre produit est déjà dans votre liste de souhaits.');
+        }
+        if ($this->wishlistRepository->count(['user' => $user]) >= self::MAX_ITEMS) {
+            throw new UnprocessableEntityHttpException(sprintf('Votre liste de souhaits est pleine (%d produits maximum). Retirez un produit pour en ajouter un autre.', self::MAX_ITEMS));
         }
         $product = $wishlist->getProduct();
         if (!$product) {

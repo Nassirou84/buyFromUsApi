@@ -53,6 +53,16 @@ class OrderItem
     #[Groups(['order:read', 'product_return:read'])]
     private ?float $unitPrice = null;
 
+    /** The deal the line was bought under (unitPrice is then the deal price); its sale is counted once paid. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?DealItem $dealItem = null;
+
+    /** The deal's percentage when bought, kept even if the deal is later changed or removed. */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['order:read'])]
+    private ?int $dealDiscountPercent = null;
+
     #[ORM\Column]
     #[Groups(['order:read'])]
     private ?DateTime $createdAt = null;
@@ -135,6 +145,24 @@ class OrderItem
         $this->unitPrice = $unitPrice;
 
         return $this;
+    }
+
+    public function getDealItem(): ?DealItem
+    {
+        return $this->dealItem;
+    }
+
+    public function setDealItem(?DealItem $dealItem): static
+    {
+        $this->dealItem = $dealItem;
+        $this->dealDiscountPercent = $dealItem?->getDiscountPercent();
+
+        return $this;
+    }
+
+    public function getDealDiscountPercent(): ?int
+    {
+        return $this->dealDiscountPercent;
     }
 
     public function getCreatedAt(): ?DateTime

@@ -7,6 +7,7 @@ namespace App\State;
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProcessorInterface;
 use App\Repository\UserRepository;
+use App\Service\TrustedDeviceService;
 use App\Service\UserService;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -22,6 +23,7 @@ class RegisterStateProcessor implements ProcessorInterface
         private RequestStack $requestStack,
         #[Target('register')]
         private RateLimiterFactoryInterface $registerLimiter,
+        private TrustedDeviceService $trustedDeviceService,
     ) {
     }
 
@@ -46,6 +48,18 @@ class RegisterStateProcessor implements ProcessorInterface
             throw new BadRequestHttpException('existing_email');
         }
         $user = $this->userService->createUser($user);
+
+        // The device the account is created on (it signs this request with its key) becomes
+        // the account's first trusted device. `fingerprint` is not a User field, so read it raw.
+        $request = $this->requestStack->getCurrentRequest();
+        if (null !== $request) {
+            $body = json_decode((string) $request->getContent(), true);
+            $this->trustedDeviceService->enrollOnRegistration(
+                $user,
+                $request,
+                TrustedDeviceService::fingerprintFrom(\is_array($body) ? ($body['fingerprint'] ?? null) : null),
+            );
+        }
 
         return $user;
     }

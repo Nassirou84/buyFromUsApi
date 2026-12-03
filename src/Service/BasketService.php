@@ -78,7 +78,7 @@ class BasketService
         $basketItem->setProduct($product);
         $basketItem->setVariant($variant);
         $basketItem->setSize($size);
-        $basketItem->setPriceAtAdd($product->getActualPriceForVariant($variant));
+        $basketItem->setPriceAtAdd((float) $product->getEffectivePriceForVariant($variant));
         $basketItem->setBasket($basket);
         $basketItem->setQuantity($quantity);
         // An existing item keeps its origin; only a new line records where it came from

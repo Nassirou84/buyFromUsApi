@@ -105,7 +105,7 @@ class AuthController extends AbstractController
     $data = json_decode($request->getContent(), true);
     $email = $data['email'] ?? '';
     $password = $data['password'] ?? '';
-    $fingerprint = $data['fingerprint'] ?? '';
+    $fingerprint = TrustedDeviceService::fingerprintFrom($data['fingerprint'] ?? null);
 
     if ($this->rateLimiter->tooManyAttempts('login_' . $email, 10)) {
       return $this->json(['message' => 'Too many login attempts. Please try again later.'], 429);
@@ -119,8 +119,12 @@ class AuthController extends AbstractController
       return $this->json(['message' => 'Invalid credentials'], 401);
     }
 
+    // Records the signing device (pending if new) for every user, so it is known everywhere
+    // in the app; with 2FA on, an untrusted device also needs the emailed code.
+    $deviceTrusted = $trustedDeviceService->isTrustedForLogin($user, $request, $fingerprint);
+
     if ($user->isTwoFactor()) {
-      if (!$trustedDeviceService->isDeviceTrusted($fingerprint['visitorId'] ?? '', $user)) {
+      if (!$deviceTrusted) {
         $code = $authCodeService->generateAndStoreAuthCode($user->getId());
         $sendMethod = $user->getTwoFactorContactMethod();
 
@@ -153,6 +157,7 @@ class AuthController extends AbstractController
       'message' => 'Authentication successful',
       'access_token' => $accessToken,
       'user' => $normalizedUser,
+      'deviceTrusted' => $deviceTrusted,
     ], $refreshTokenString);
   }
 
@@ -231,7 +236,7 @@ class AuthController extends AbstractController
     $data = json_decode($request->getContent(), true);
     $email = $data['email'] ?? '';
     $authCode = $data['code'] ?? '';
-    $fingerprint = $data['fingerprint'] ?? '';
+    $fingerprint = TrustedDeviceService::fingerprintFrom($data['fingerprint'] ?? null);
 
     if ($this->rateLimiter->tooManyAttempts('2fa_verify_' . $email, 10)) {
       return $this->json(['message' => 'Too many attempts. Please try again later.'], 429);
@@ -251,7 +256,8 @@ class AuthController extends AbstractController
       return $this->json(['message' => 'Invalid or expired auth code'], 403);
     }
 
-    $trustedDeviceService->createTrustedDeviceEntry($fingerprint, $user);
+    // The code was confirmed on this device: trust its key (or its fingerprint for old clients).
+    $trustedDeviceService->trustAfterSecondFactor($user, $request, $fingerprint);
     $authCodeService->removeAuthCode($user->getId());
 
     $accessToken = $this->jwtManager->create($user);
@@ -286,6 +292,11 @@ class AuthController extends AbstractController
 
     if (!$refreshToken || !$refreshToken->isValid()) {
       return new JsonResponse(['error' => 'Invalid or expired refresh token'], Response::HTTP_UNAUTHORIZED);
+    }
+
+    // Device binding: a refresh token only works from the device it was issued to.
+    if (!$this->refreshTokenCookieFactory->isUsableFromRequest($refreshToken, $request)) {
+      return new JsonResponse(['error' => 'refresh_token_device_mismatch'], Response::HTTP_UNAUTHORIZED);
     }
 
     $user = $userProvider->loadUserByIdentifier($refreshToken->getUsername());

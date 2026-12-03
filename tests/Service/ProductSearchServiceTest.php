@@ -52,11 +52,13 @@ final class ProductSearchServiceTest extends TestCase
 
     public function testReadsMultipleChoiceFilters(): void
     {
-        $criteria = ProductSearchCriteria::fromQuery(['brand' => ['Lenovo', ' HP ', '', 'Lenovo', ['x']], 'size' => 'M', 'acceptReturn' => 'true']);
+        $criteria = ProductSearchCriteria::fromQuery(['brand' => ['Lenovo', ' HP ', '', 'Lenovo', ['x']], 'size' => 'M', 'acceptReturn' => 'true', 'extendedWarranty' => '1']);
 
         self::assertSame(['Lenovo', 'HP'], $criteria->brands);
         self::assertSame(['M'], $criteria->sizes);
         self::assertTrue($criteria->acceptReturn);
+        self::assertTrue($criteria->extendedWarranty);
+        self::assertFalse(ProductSearchCriteria::fromQuery(['extendedWarranty' => 'no'])->extendedWarranty);
         self::assertSame([], ProductSearchCriteria::fromQuery([])->brands);
     }
 
@@ -80,7 +82,7 @@ final class ProductSearchServiceTest extends TestCase
         self::assertSame(['bool' => ['filter' => [$brand, $prime]]], $aggs['size']['filter']);
         self::assertSame(['bool' => ['filter' => [$brand, $size, $prime]]], $aggs['category']['filter']);
         self::assertSame('category.title.exact', $aggs['category']['aggs']['values']['terms']['field']);
-        self::assertSame(['stats' => ['field' => 'actualPrice']], $aggs['price']['aggs']['values']);
+        self::assertSame(['stats' => ['field' => 'effectivePrice']], $aggs['price']['aggs']['values'], 'what the shopper pays');
         // A yes/no filter counts its own matches under the others.
         self::assertSame(['bool' => ['filter' => [$brand, $size, $prime, ['term' => ['sellerChoice' => true]]]]], $aggs['sellerChoice']['filter']);
         self::assertSame(['bool' => ['filter' => [$brand, $size, $prime]]], $aggs['primeDelivery']['filter']);
@@ -110,6 +112,7 @@ final class ProductSearchServiceTest extends TestCase
                 'primeDelivery' => ['doc_count' => 2],
                 'newArrivals' => ['doc_count' => 0],
                 'acceptReturn' => ['doc_count' => 0],
+                'extendedWarranty' => ['doc_count' => 3],
                 'keywords' => ['doc_count' => 5, 'values' => ['buckets' => [
                     ['key' => 'ordinateur de bureau', 'doc_count' => 5],
                     ['key' => 'mini pc', 'doc_count' => 4],
@@ -133,6 +136,7 @@ final class ProductSearchServiceTest extends TestCase
             ['name' => 'productCondition', 'type' => 'term', 'multiple' => false, 'essential' => false, 'values' => [['value' => 'refurbished', 'count' => 5, 'selected' => false]]],
             ['name' => 'primeDelivery', 'type' => 'boolean', 'essential' => false, 'count' => 2, 'selected' => false],
             ['name' => 'acceptReturn', 'type' => 'boolean', 'essential' => false, 'count' => 0, 'selected' => true],
+            ['name' => 'extendedWarranty', 'type' => 'boolean', 'essential' => false, 'count' => 3, 'selected' => false],
         ], $result['filters']);
         // The query itself is left out; keywords holding a searched word come first.
         self::assertSame(['mini pc lenovo', 'ordinateur de bureau'], $result['keywords']);
@@ -189,6 +193,48 @@ final class ProductSearchServiceTest extends TestCase
         self::assertSame('category', $none[0]['name'], 'a category without results does not count');
     }
 
+    public function testExtendedWarrantyIsAYesNoFilter(): void
+    {
+        $body = ProductSearchService::buildQuery(ProductSearchCriteria::fromQuery(['extendedWarranty' => 'true', 'primeDelivery' => 'true']), 0, 12);
+
+        $warranty = ['term' => ['extendedWarranty' => true]];
+        $prime = ['term' => ['primeDelivery' => true]];
+        self::assertSame([$prime, $warranty], $body['post_filter']['bool']['filter']);
+        self::assertSame(['bool' => ['filter' => [$prime, $warranty]]], $body['aggs']['extendedWarranty']['filter'], 'its count under the other filters');
+        self::assertSame(['bool' => ['filter' => [$warranty, $prime]]], $body['aggs']['primeDelivery']['filter']);
+    }
+
+    public function testACollectionPageIsLimitedToItsProducts(): void
+    {
+        $criteria = ProductSearchCriteria::fromQuery(['collection' => '7']);
+        self::assertSame(7, $criteria->collection);
+        self::assertNull($criteria->productIds, 'resolved by the controller');
+        self::assertNull(ProductSearchCriteria::fromQuery(['collection' => 'abc'])->collection);
+
+        $body = ProductSearchService::buildQuery($criteria->withProductIds([3, 5]), 0, 12);
+        self::assertSame([['term' => ['isAvailable' => true]], ['terms' => ['id' => [3, 5]]]], $body['query']['bool']['filter']);
+
+        // Unknown or inactive collection: nothing matches, rather than the whole catalog.
+        $empty = ProductSearchService::buildQuery($criteria->withProductIds([]), 0, 12);
+        self::assertContains(['terms' => ['id' => []]], $empty['query']['bool']['filter']);
+    }
+
+    public function testDealsAreAFilterACampaignPageAndASort(): void
+    {
+        $criteria = ProductSearchCriteria::fromQuery(['onDeal' => 'true', 'deal' => 'black-friday', 'order' => 'discount']);
+        self::assertSame([true, 'black-friday', 'discount'], [$criteria->onDeal, $criteria->deal, $criteria->order]);
+
+        $body = ProductSearchService::buildQuery($criteria, 0, 12);
+
+        // The campaign scopes the whole page, its filter counts too; "on deal" is a filter like the others.
+        self::assertSame([['term' => ['isAvailable' => true]], ['term' => ['dealCampaign.slug' => 'black-friday']]], $body['query']['bool']['filter']);
+        self::assertSame([['term' => ['onDeal' => true]]], $body['post_filter']['bool']['filter']);
+        self::assertSame([['dealPercent' => ['order' => 'desc', 'missing' => '_last']], ['createdAt' => 'desc'], ['uid' => 'asc']], $body['sort']);
+        foreach (['dealPrice', 'onDeal', 'dealPercent', 'dealEndsAt', 'dealCampaign'] as $field) {
+            self::assertContains($field, $body['_source'], 'the card shows the deal');
+        }
+    }
+
     public function testDefaultOrderIsRelevanceWithTextAndNewestWithout(): void
     {
         self::assertSame('relevance', ProductSearchCriteria::fromQuery(['q' => 'pc'])->order);
@@ -220,13 +266,13 @@ final class ProductSearchServiceTest extends TestCase
         self::assertSame([
             ['term' => ['category.title' => 'Informatique']],
             ['term' => ['subcategory.title' => 'Computer or Workstation']],
-            ['range' => ['actualPrice' => ['gte' => 99.5, 'lt' => 500.5]]],
+            ['range' => ['effectivePrice' => ['gte' => 99.5, 'lt' => 500.5]]],
             ['term' => ['productCondition' => 'used']],
             ['term' => ['sellerChoice' => true]],
             ['term' => ['primeDelivery' => true]],
             ['range' => ['createdAt' => ['gte' => 'now-30d/d']]],
         ], $body['post_filter']['bool']['filter']);
-        self::assertSame([['actualPrice' => ['order' => 'asc', 'missing' => '_last']], ['uid' => 'asc']], $body['sort']);
+        self::assertSame([['effectivePrice' => ['order' => 'asc', 'missing' => '_last']], ['uid' => 'asc']], $body['sort']);
         self::assertSame(ProductSearchService::CARD_FIELDS, $body['_source']);
     }
 
@@ -249,7 +295,7 @@ final class ProductSearchServiceTest extends TestCase
             $sent = [$method, $url, json_decode((string) $options['body'], true)];
 
             return new JsonMockResponse(['hits' => ['total' => ['value' => 31], 'hits' => [
-                ['_id' => 'P-1', '_source' => ['uid' => 'P-1', 'id' => 5, 'iri' => '/api/products/5', 'title' => 'Mini PC', 'actualPrice' => 90000.0]],
+                ['_id' => 'P-1', '_source' => ['uid' => 'P-1', 'id' => 5, 'iri' => '/api/products/5', 'title' => 'Mini PC', 'actualPrice' => 90000.0, 'productRate' => 9, 'totalRates' => 2]],
             ]]]);
         });
         $service = new ProductSearchService(new ElasticsearchService($client, 'http://es.test', 'products'));
@@ -258,10 +304,14 @@ final class ProductSearchServiceTest extends TestCase
 
         self::assertSame(['POST', 'http://es.test/products/_search'], [$sent[0], $sent[1]]);
         self::assertSame(12, $sent[2]['from']);
+        // The card shows the store's own reviews: their average (sum / count) and how many.
+        self::assertContains('productRate', $sent[2]['_source']);
+        self::assertContains('totalRates', $sent[2]['_source']);
+        self::assertNotContains('overallRating', $sent[2]['_source'], 'not the retailer rating');
         self::assertSame(31, $result['totalItems']);
         self::assertSame([], $result['filters'], 'no aggregations, no filters');
         self::assertSame([], $result['keywords']);
-        self::assertSame([['@id' => '/api/products/5', 'uid' => 'P-1', 'id' => 5, 'iri' => '/api/products/5', 'title' => 'Mini PC', 'actualPrice' => 90000.0]], $result['member']);
+        self::assertSame([['@id' => '/api/products/5', 'uid' => 'P-1', 'id' => 5, 'iri' => '/api/products/5', 'title' => 'Mini PC', 'actualPrice' => 90000.0, 'productRate' => 9, 'totalRates' => 2]], $result['member']);
     }
 
     public function testAPageBeyondTheResultWindowAsksForNoHits(): void

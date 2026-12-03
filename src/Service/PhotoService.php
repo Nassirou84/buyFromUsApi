@@ -14,7 +14,11 @@ class PhotoService
   ) {
   }
 
-  public function createPhotoForProduct(Product $product, string $url): void
+  /**
+   * @param bool $flush false when the caller saves its other changes with it (one flush: one consistent state, one
+   *                    search re-index)
+   */
+  public function createPhotoForProduct(Product $product, string $url, bool $flush = true): void
   {
     $photo = new Photo();
     // The first photo added to a product without a cover becomes its cover.
@@ -22,7 +26,9 @@ class PhotoService
     $product->addPhoto($photo);
     $photo->setUrl($url);
     $this->entityManagerInterface->persist($photo);
-    $this->entityManagerInterface->flush();
+    if ($flush) {
+      $this->entityManagerInterface->flush();
+    }
   }
 
   private function hasCover(Product $product): bool

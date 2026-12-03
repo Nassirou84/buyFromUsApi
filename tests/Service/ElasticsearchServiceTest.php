@@ -71,11 +71,36 @@ final class ElasticsearchServiceTest extends TestCase
 
     public function testAnErrorAnswerThrowsWithTheReason(): void
     {
-        $service = $this->service([self::ok([]), new JsonMockResponse(['error' => ['type' => 'strict_dynamic_mapping_exception', 'reason' => 'mapping set to strict']], ['http_code' => 400])]);
+        // Index there, mapping up to date, then the document is refused.
+        $service = $this->service([self::ok([]), self::ok(['acknowledged' => true]), new JsonMockResponse(['error' => ['type' => 'strict_dynamic_mapping_exception', 'reason' => 'mapping set to strict']], ['http_code' => 400])]);
 
         $this->expectException(ElasticsearchException::class);
         $this->expectExceptionMessage('mapping set to strict');
         $service->indexDocument('P-1', ['unknown' => true]);
+    }
+
+    public function testAnExistingIndexGetsTheFieldsAddedSinceItWasCreated(): void
+    {
+        $service = $this->service([self::ok([]), self::ok(['acknowledged' => true]), self::ok([], 201)]);
+
+        $service->indexDocument('P-1', ['uid' => 'P-1', 'onDeal' => true]);
+
+        self::assertSame(
+            [['HEAD', 'http://es.test:9200/products'], ['PUT', 'http://es.test:9200/products/_mapping'], ['PUT', 'http://es.test:9200/products/_doc/P-1?refresh=wait_for']],
+            array_map(static fn (array $r): array => [$r['method'], $r['url']], $this->requests),
+        );
+        $mapping = json_decode((string) $this->requests[1]['options']['body'], true);
+        self::assertSame(['type' => 'boolean'], $mapping['properties']['onDeal'], 'e.g. the deal fields, without --recreate');
+        self::assertSame('strict', $mapping['dynamic']);
+    }
+
+    public function testAMappingTheIndexCannotTakeAsksForARecreate(): void
+    {
+        $service = $this->service([self::ok([]), new JsonMockResponse(['error' => ['type' => 'illegal_argument_exception', 'reason' => 'mapper [title] cannot be changed']], ['http_code' => 400])]);
+
+        $this->expectException(ElasticsearchException::class);
+        $this->expectExceptionMessageMatches('/reindex --recreate.*cannot be changed/');
+        $service->ensureIndex();
     }
 
     public function testAnUnreachableServerThrows(): void
@@ -89,7 +114,8 @@ final class ElasticsearchServiceTest extends TestCase
 
     public function testBulkIndexSendsNdjsonAndCountsFailures(): void
     {
-        $service = $this->service([self::ok([]), self::ok(['errors' => true, 'items' => [
+        // Index there, mapping up to date, then the bulk request.
+        $service = $this->service([self::ok([]), self::ok(['acknowledged' => true]), self::ok(['errors' => true, 'items' => [
             ['index' => ['_id' => 'P-1', 'status' => 201]],
             ['index' => ['_id' => 'P-2', 'status' => 400, 'error' => ['type' => 'mapper_parsing_exception']]],
         ]])]);
@@ -97,12 +123,12 @@ final class ElasticsearchServiceTest extends TestCase
         $failed = $service->bulkIndex(['P-1' => ['uid' => 'P-1'], 'P-2' => ['uid' => 'P-2']]);
 
         self::assertSame(1, $failed);
-        self::assertSame('http://es.test:9200/_bulk?refresh=wait_for', $this->requests[1]['url']);
+        self::assertSame('http://es.test:9200/_bulk?refresh=wait_for', $this->requests[2]['url']);
         self::assertSame(
             "{\"index\":{\"_index\":\"products\",\"_id\":\"P-1\"}}\n{\"uid\":\"P-1\"}\n{\"index\":{\"_index\":\"products\",\"_id\":\"P-2\"}}\n{\"uid\":\"P-2\"}\n",
-            $this->requests[1]['options']['body'],
+            $this->requests[2]['options']['body'],
         );
-        self::assertContains('Content-Type: application/x-ndjson', $this->requests[1]['options']['headers']);
+        self::assertContains('Content-Type: application/x-ndjson', $this->requests[2]['options']['headers']);
     }
 
     public function testRecreateDropsAndCreatesTheIndex(): void

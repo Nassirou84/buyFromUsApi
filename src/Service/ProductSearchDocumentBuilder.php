@@ -83,6 +83,10 @@ class ProductSearchDocumentBuilder
             'lastPrice' => ['type' => 'double'],
             'latestPrice' => ['type' => 'double'],
             'amountSaved' => ['type' => 'double'],
+            // The price while a deal is live (null otherwise); effectivePrice is what the shopper pays (dealPrice or
+            // actualPrice): price filters, statistics and sorting use it.
+            'dealPrice' => ['type' => 'double'],
+            'effectivePrice' => ['type' => 'double'],
             'productCondition' => self::FOLDED_KEYWORD,
             'sellerChoice' => ['type' => 'boolean'],
 
@@ -101,8 +105,14 @@ class ProductSearchDocumentBuilder
             'subcategory' => ['properties' => ['id' => ['type' => 'integer'], 'title' => self::FOLDED_KEYWORD_WITH_EXACT]],
             'seller' => self::FOLDED_KEYWORD,
             'isAvailable' => ['type' => 'boolean'],
+            // The live deal when indexed; re-indexed when the deal starts, ends, changes or sells out.
+            'onDeal' => ['type' => 'boolean'],
+            'dealPercent' => ['type' => 'integer'],
+            'dealEndsAt' => ['type' => 'date'],
+            'dealCampaign' => ['properties' => ['id' => ['type' => 'integer'], 'slug' => self::KEYWORD, 'title' => self::NOT_INDEXED]],
             'primeDelivery' => ['type' => 'boolean'],
             'acceptReturn' => ['type' => 'boolean'],
+            'extendedWarranty' => ['type' => 'boolean'],
             'sizeSupport' => ['type' => 'boolean'],
             'sizeType' => self::KEYWORD,
             'sizeOptions' => self::KEYWORD,
@@ -122,7 +132,7 @@ class ProductSearchDocumentBuilder
     public const INDEXED_FIELDS = [
         'uid', 'slug', 'title', 'description', 'usdPrice', 'fullPrice', 'latestPrice', 'productCondition', 'sellerChoice',
         'brand', 'keywords', 'features', 'details', 'variants', 'category', 'subcategory', 'seller', 'isAvailable',
-        'primeDelivery', 'acceptReturn', 'sizeSupport', 'sizeType', 'overallRating', 'overallRatingsCounts',
+        'primeDelivery', 'acceptReturn', 'extendedWarranty', 'sizeSupport', 'sizeType', 'overallRating', 'overallRatingsCounts',
         'productRate', 'totalRates', 'numberOfOrder', 'createdAt',
     ];
 
@@ -135,6 +145,9 @@ class ProductSearchDocumentBuilder
     {
         $category = $product->getCategory();
         $subcategory = $product->getSubcategory();
+        $actualPrice = $product->getActualPrice();
+        $deal = $product->getActiveDealItem();
+        $dealPrice = null !== $deal && null !== $actualPrice ? $deal->apply($actualPrice) : null;
 
         return [
             'uid' => $product->getUid(),
@@ -144,10 +157,12 @@ class ProductSearchDocumentBuilder
 
             'title' => $product->getTitle(),
             'coverImage' => $product->getCoverImage(),
-            'actualPrice' => $product->getActualPrice(),
+            'actualPrice' => $actualPrice,
             'lastPrice' => $product->getLastPrice(),
             'latestPrice' => $product->getLatestPrice(),
             'amountSaved' => null !== $product->getLastPrice() ? $product->getAmountSaved() : null,
+            'dealPrice' => $dealPrice,
+            'effectivePrice' => $dealPrice ?? $actualPrice,
             'productCondition' => $product->getProductCondition(),
             'sellerChoice' => (bool) $product->isSellerChoice(),
 
@@ -166,8 +181,17 @@ class ProductSearchDocumentBuilder
             'subcategory' => null !== $subcategory ? ['id' => $subcategory->getId(), 'title' => $subcategory->getTitle()] : null,
             'seller' => $product->getSeller(),
             'isAvailable' => (bool) $product->isAvailable(),
+            'onDeal' => null !== $deal,
+            'dealPercent' => $deal?->getDiscountPercent(),
+            'dealEndsAt' => $deal?->getCampaign()->getEndsAt()?->format(DateTimeInterface::ATOM),
+            'dealCampaign' => null !== $deal ? [
+                'id' => $deal->getCampaign()->getId(),
+                'slug' => $deal->getCampaign()->getSlug(),
+                'title' => $deal->getCampaign()->getTitle(),
+            ] : null,
             'primeDelivery' => (bool) $product->isPrimeDelivery(),
             'acceptReturn' => (bool) $product->isAcceptReturn(),
+            'extendedWarranty' => (bool) $product->isExtendedWarranty(),
             'sizeSupport' => (bool) $product->isSizeSupport(),
             'sizeType' => $product->getSizeType(),
             'sizeOptions' => $product->getSizeOptions(),
