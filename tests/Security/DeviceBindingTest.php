@@ -339,6 +339,53 @@ final class DeviceBindingTest extends WebTestCase
         self::assertResponseStatusCodeSame(201);
     }
 
+    public function testBlockLinkOnlyWorksFromATrustedDeviceAndBlocksTheDevice(): void
+    {
+        $user = $this->createUser('block-link@test.com');
+        $trusted = $this->newKey();
+        $this->createDevice($user, $trusted, TrustedDeviceStatusEnum::TRUSTED);
+        $intruderKey = $this->newKey();
+        $intruder = $this->createDevice($user, $intruderKey, TrustedDeviceStatusEnum::PENDING);
+        $intruder->setBlockToken(hash('sha256', 'the-emailed-token'), new \DateTimeImmutable('+1 hour'));
+        $this->em->flush();
+        $this->client->loginUser($user);
+
+        // From the intruder's own (untrusted) device: refused.
+        $this->signedRequest($intruderKey, 'POST', '/api/devices/block-by-link', ['token' => 'the-emailed-token']);
+        self::assertResponseStatusCodeSame(403);
+
+        // Wrong token: refused.
+        $this->signedRequest($trusted, 'POST', '/api/devices/block-by-link', ['token' => 'guess']);
+        self::assertResponseStatusCodeSame(404);
+
+        // From a trusted device: blocked, and the link is single-use.
+        $this->signedRequest($trusted, 'POST', '/api/devices/block-by-link', ['token' => 'the-emailed-token']);
+        self::assertResponseIsSuccessful();
+        $this->signedRequest($trusted, 'POST', '/api/devices/block-by-link', ['token' => 'the-emailed-token']);
+        self::assertResponseStatusCodeSame(404);
+
+        $this->em->clear();
+        self::assertSame(TrustedDeviceStatusEnum::REVOKED, $this->em->getRepository(TrustedDevice::class)->find($intruder->getId())->getStatus());
+    }
+
+    public function testBlockedDeviceLosesItsAccessTokenImmediately(): void
+    {
+        $device = $this->newKey();
+        $this->signedRequest($device, 'POST', '/api/mobile/auth/register', [
+            'email' => 'blocked-session@test.com', 'password' => 'Passw0rd!x', 'firstName' => 'a', 'lastName' => 'b',
+        ], ['HTTP_X_CLIENT' => 'mobile']);
+        $tokens = $this->response();
+        $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . $tokens['access_token']];
+
+        $row = $this->em->getRepository(TrustedDevice::class)->findOneBy(['keyId' => $device['keyId']]);
+        static::getContainer()->get(\App\Service\TrustedDeviceService::class)->revoke($row);
+
+        $this->signedRequest($device, 'GET', '/api/devices', null, $bearer);
+        self::assertResponseStatusCodeSame(401);
+        $this->signedRequest($device, 'POST', '/api/mobile/auth/refresh', ['refresh_token' => $tokens['refresh_token']], ['HTTP_X_CLIENT' => 'mobile']);
+        self::assertResponseStatusCodeSame(401);
+    }
+
     /**
      * @return array{key: OpenSSLAsymmetricKey, spki: string, keyId: string}
      */

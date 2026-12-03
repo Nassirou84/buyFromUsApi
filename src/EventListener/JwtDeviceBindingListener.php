@@ -25,6 +25,7 @@ use function is_string;
  *   or tool is refused (401), because the private key never leaves the original device.
  * - Tokens without `dkid` (issued to a client that did not sign) are refused while
  *   DEVICE_BINDING_ENFORCED is on.
+ * - Tokens of a device the user has blocked are refused at once, not when they expire.
  */
 final class JwtDeviceBindingListener
 {
@@ -74,6 +75,14 @@ final class JwtDeviceBindingListener
 
         $proof = $this->trustedDeviceService->readProof($request);
         if (!$proof->valid || null === $proof->keyId || !hash_equals($boundKeyId, $proof->keyId)) {
+            $event->markAsInvalid();
+
+            return;
+        }
+
+        // A device blocked by the user (or support) loses its session immediately.
+        $username = $event->getPayload()['username'] ?? null;
+        if (is_string($username) && $this->trustedDeviceService->isDeviceKeyRevokedFor($boundKeyId, $username)) {
             $event->markAsInvalid();
         }
     }

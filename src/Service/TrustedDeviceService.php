@@ -169,6 +169,7 @@ class TrustedDeviceService
             $this->trustScheduler->promoteIfDue($device);
         }
 
+        $alertNewDevice = false;
         if (null === $device) {
             $visitorId = is_string($fingerprint['visitorId'] ?? null) ? $fingerprint['visitorId'] : '';
             $legacy = '' !== $visitorId
@@ -186,6 +187,8 @@ class TrustedDeviceService
                 }
                 TrustedDeviceStatusEnum::TRUSTED === $statusIfNew ? $device->markTrusted() : $device->setStatus($statusIfNew);
                 $this->entityManagerInterface->persist($device);
+                // An existing account showed up on a device it never used: alert by email.
+                $alertNewDevice = TrustedDeviceStatusEnum::PENDING === $statusIfNew;
             }
 
             $device->setKeyId($proof->keyId)->setPublicKey($proof->publicKeyPem);
@@ -198,6 +201,10 @@ class TrustedDeviceService
         $device->setLastIp($request->getClientIp());
 
         $this->entityManagerInterface->flush();
+
+        if ($alertNewDevice) {
+            $this->trustScheduler->alertNewDevice($device);
+        }
 
         return $device;
     }
@@ -284,7 +291,34 @@ class TrustedDeviceService
     public function revoke(TrustedDevice $device): void
     {
         $device->markRevoked();
+        $this->revokeSessions($device);
         $this->entityManagerInterface->flush();
+    }
+
+    /**
+     * Ends every session of a device right away: deletes its refresh tokens. Its access token
+     * is refused from the next request on, because JwtDeviceBindingListener rejects tokens of
+     * revoked devices.
+     */
+    public function revokeSessions(TrustedDevice $device): void
+    {
+        $keyId = $device->getKeyId();
+        $email = $device->getUser()?->getEmail();
+        if (null === $keyId || null === $email) {
+            return;
+        }
+
+        $this->entityManagerInterface->createQuery(
+            'DELETE FROM App\Entity\RefreshToken r WHERE r.deviceKeyId = :key AND r.username = :email'
+        )
+            ->setParameter('key', $keyId)
+            ->setParameter('email', $email)
+            ->execute();
+    }
+
+    public function isDeviceKeyRevokedFor(string $keyId, string $email): bool
+    {
+        return $this->trustedDeviceRepository->isRevokedForEmail($keyId, $email);
     }
 
     /**

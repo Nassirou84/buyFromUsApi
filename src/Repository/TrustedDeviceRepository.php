@@ -70,6 +70,30 @@ class TrustedDeviceRepository extends ServiceEntityRepository
     }
 
     /**
+     * Whether the device key is revoked for the account with this email (the JWT `username`):
+     * a revoked device's access token stops working at once, not when it expires.
+     */
+    public function isRevokedForEmail(string $keyId, string $email): bool
+    {
+        return (int) $this->createQueryBuilder('d')
+            ->select('COUNT(d.id)')
+            ->join('d.user', 'u')
+            ->andWhere('d.keyId = :key')
+            ->andWhere('u.email = :email')
+            ->andWhere('d.status = :revoked')
+            ->setParameter('key', $keyId)
+            ->setParameter('email', $email)
+            ->setParameter('revoked', TrustedDeviceStatusEnum::REVOKED)
+            ->getQuery()
+            ->getSingleScalarResult() > 0;
+    }
+
+    public function findOneByBlockToken(User $user, string $tokenHash): ?TrustedDevice
+    {
+        return $this->findOneBy(['user' => $user, 'blockTokenHash' => $tokenHash]);
+    }
+
+    /**
      * @return list<TrustedDevice>
      */
     public function findForUser(User $user): array

@@ -15,6 +15,7 @@ use App\Enumeration\NotificationTypeEnum;
 use App\Enumeration\TrustedDeviceStatusEnum;
 use App\Message\TwoFactorCodeMessage;
 use App\Repository\BlockedTransactionRepository;
+use App\Repository\TrustedDeviceRepository;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -53,6 +54,7 @@ class DeviceApprovalService
         private RateLimiterService $rateLimiter,
         private MessageBusInterface $messageBus,
         private DeviceTrustScheduler $trustScheduler,
+        private TrustedDeviceRepository $trustedDeviceRepository,
         private bool $enforced = true,
         private string $currency = '',
     ) {
@@ -175,7 +177,12 @@ class DeviceApprovalService
 
         $this->closeDeviceRequests($requester, $approve ? BlockedTransactionStatusEnum::APPROVED : BlockedTransactionStatusEnum::DENIED, $approver);
         $this->trustScheduler->closeRecoveries($requester, $approve ? DeviceRecoveryStatusEnum::COMPLETED : DeviceRecoveryStatusEnum::CANCELLED);
-        $approve ? $requester->markTrusted() : $requester->markRevoked();
+        if ($approve) {
+            $requester->markTrusted();
+        } else {
+            $requester->markRevoked();
+            $this->trustedDeviceService->revokeSessions($requester);
+        }
 
         $this->notificationService->create(
             recipient: $user,
@@ -225,9 +232,51 @@ class DeviceApprovalService
         // Blocking a device during its waiting period also cancels a support recovery.
         $this->trustScheduler->closeRecoveries($target, DeviceRecoveryStatusEnum::CANCELLED);
         $target->markRevoked();
+        $this->trustedDeviceService->revokeSessions($target);
         $this->entityManager->flush();
 
         return ['status' => 200, 'body' => ['success' => true, 'message' => 'device_revoked']];
+    }
+
+    /**
+     * "This wasn't me" link from the security alert email. Only works from one of the user's
+     * trusted devices (signed request), so a hijacked inbox alone cannot use it to block the
+     * owner's devices, and the link cannot approve anything. Blocks the device the email was
+     * about, ends its sessions, cancels its waiting period / recovery and blocked payments.
+     * Single use: the token is cleared.
+     *
+     * @return array{status: int, body: array<string, mixed>}
+     */
+    public function blockByLink(User $user, Request $request, string $token): array
+    {
+        $approver = $this->requireTrustedDevice($user, $request);
+        if (is_array($approver)) {
+            return $approver;
+        }
+
+        $target = '' === $token ? null : $this->trustedDeviceRepository->findOneByBlockToken($user, hash('sha256', $token));
+        if (null === $target || !$target->isBlockTokenValid()) {
+            return ['status' => 404, 'body' => ['success' => false, 'message' => 'block_link_invalid']];
+        }
+
+        if ($target === $approver) {
+            $target->setBlockToken(null, null);
+            $this->entityManager->flush();
+
+            return ['status' => 400, 'body' => ['success' => false, 'message' => 'cannot_revoke_current_device']];
+        }
+
+        $this->closeDeviceRequests($target, BlockedTransactionStatusEnum::DENIED, $approver);
+        $this->trustScheduler->closeRecoveries($target, DeviceRecoveryStatusEnum::CANCELLED);
+        $target->markRevoked(); // also clears the link token
+        $this->trustedDeviceService->revokeSessions($target);
+        $this->entityManager->flush();
+
+        return ['status' => 200, 'body' => [
+            'success' => true,
+            'message' => 'device_revoked',
+            'device' => $this->deviceSummary($target),
+        ]];
     }
 
     /**

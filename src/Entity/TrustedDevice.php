@@ -125,6 +125,17 @@ class TrustedDevice
     #[Groups(['trusted_device:read', 'user:login:read'])]
     private ?string $trustScheduledReason = null;
 
+    /**
+     * SHA-256 of the single-use "This wasn't me" token emailed in the security alert about
+     * this device. The link only works from one of the user's trusted devices, and blocks
+     * this one (see DeviceApprovalService::blockByLink). Never serialized.
+     */
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $blockTokenHash = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?DateTimeImmutable $blockTokenExpiresAt = null;
+
     #[ORM\Column]
     #[Groups(['trusted_device:read', 'user:login:read'])]
     private ?DateTimeImmutable $createdAt = null;
@@ -216,6 +227,7 @@ class TrustedDevice
         $this->status = TrustedDeviceStatusEnum::REVOKED;
         $this->revokedAt = new DateTimeImmutable();
         $this->clearTrustSchedule();
+        $this->setBlockToken(null, null);
 
         return $this;
     }
@@ -282,6 +294,26 @@ class TrustedDevice
     public function getTrustScheduledReason(): ?string
     {
         return $this->trustScheduledReason;
+    }
+
+    public function setBlockToken(?string $tokenHash, ?DateTimeImmutable $expiresAt): static
+    {
+        $this->blockTokenHash = $tokenHash;
+        $this->blockTokenExpiresAt = null === $tokenHash ? null : $expiresAt;
+
+        return $this;
+    }
+
+    public function getBlockTokenHash(): ?string
+    {
+        return $this->blockTokenHash;
+    }
+
+    public function isBlockTokenValid(?DateTimeImmutable $now = null): bool
+    {
+        return null !== $this->blockTokenHash
+            && null !== $this->blockTokenExpiresAt
+            && $this->blockTokenExpiresAt > ($now ?? new DateTimeImmutable());
     }
 
     public function getDeviceType(): ?string

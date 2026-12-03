@@ -122,6 +122,21 @@ final class DeviceController extends AbstractController
         return $this->json($result['body'], $result['status']);
     }
 
+    /**
+     * "This wasn't me" link from the alert email (storefront page /user/security/block-device).
+     * Body: token. Blocks the device the email was about. Trusted device only.
+     */
+    #[Route('/block-by-link', name: 'block_by_link', methods: ['POST'])]
+    public function blockByLink(Request $request): JsonResponse
+    {
+        $user = $this->denyUnlessUser();
+        $body = $this->body($request);
+        $token = is_string($body['token'] ?? null) ? trim($body['token']) : '';
+        $result = $this->deviceApprovalService->blockByLink($user, $request, $token);
+
+        return $this->json($result['body'], $result['status']);
+    }
+
     /** Trusts another pending device right away (skips its waiting period). Trusted device only. */
     #[Route('/{id}/approve', name: 'approve_device', methods: ['POST'], requirements: ['id' => '\d+'])]
     public function approveDevice(Request $request, int $id, TrustedDeviceRepository $repository): JsonResponse

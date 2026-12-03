@@ -198,16 +198,17 @@ services:
     # while a client (the mobile app) does not sign yet: unsigned clients then get unbound
     # tokens and may pay, which anyone could use to bypass the protection.
     # Waiting period before a device confirmed by email (account with no trusted device) or
-    # recovered by support becomes trusted. DEVICE_ALERT_TEMPLATE_ID: Brevo template for the
-    # security alert email (params: full_name, device_name, trusted_at, reason, security_url,
-    # website_name); leave empty to alert in-app / push only.
+    # recovered by support becomes trusted.
     App\Service\DeviceTrustScheduler:
         public: true
         arguments:
             $waitHours: '%env(int:DEVICE_TRUST_WAIT_HOURS)%'
-            $alertTemplateId: '%env(DEVICE_ALERT_TEMPLATE_ID)%'
-            $frontendUrl: '%env(FRONTEND_URL)%'
-            $websiteName: '%env(WEBSITE_NAME)%'
+
+    # Security alert email with the "This wasn't me" link (DeviceAlertMessage, async_default).
+    # The send is commented out in the handler until the Brevo template exists.
+    App\MessageHandler\DeviceAlertMessageHandler:
+        arguments:
+            $deviceAlertTemplate: '%env(DEVICE_ALERT_TEMPLATE_ID)%'
 
     App\Service\DeviceApprovalService:
         public: true

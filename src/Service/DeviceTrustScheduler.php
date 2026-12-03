@@ -5,16 +5,16 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Entity\DeviceRecovery;
-use App\Entity\EmailQueue;
 use App\Entity\Notification;
 use App\Entity\TrustedDevice;
 use App\Entity\User;
 use App\Enumeration\DeviceRecoveryStatusEnum;
 use App\Enumeration\NotificationTypeEnum;
+use App\Message\DeviceAlertMessage;
 use App\Repository\DeviceRecoveryRepository;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
-use Throwable;
+use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
  * Delayed trust for devices that could not be approved by another trusted device:
@@ -36,12 +36,9 @@ class DeviceTrustScheduler
     public function __construct(
         private EntityManagerInterface $entityManager,
         private NotificationService $notificationService,
-        private EmailQueueService $emailQueueService,
         private DeviceRecoveryRepository $deviceRecoveryRepository,
+        private MessageBusInterface $messageBus,
         private int $waitHours = 48,
-        private string $alertTemplateId = '',
-        private string $frontendUrl = '',
-        private string $websiteName = '',
     ) {
     }
 
@@ -63,7 +60,53 @@ class DeviceTrustScheduler
         $at = new DateTimeImmutable(\sprintf('+%d hours', $this->waitHours()));
         $device->scheduleTrust($at, $reason);
         $this->alert($device, $reason, $at);
+        $token = $this->issueBlockToken($device, $at);
         $this->entityManager->flush();
+        $this->dispatchAlertEmail($device, $token, $reason, $at);
+    }
+
+    /**
+     * An existing account signed in on a device it never used: email the "This wasn't me"
+     * alert. Call after the device is flushed.
+     */
+    public function alertNewDevice(TrustedDevice $device): void
+    {
+        $token = $this->issueBlockToken($device, null);
+        $this->entityManager->flush();
+        $this->dispatchAlertEmail($device, $token, DeviceAlertMessage::REASON_NEW_DEVICE, null);
+    }
+
+    /**
+     * Stores the hash of a fresh single-use block token on the device (replacing any older
+     * link) and returns the plain token. Valid 24 hours, or until the end of the waiting
+     * period if that is later.
+     */
+    private function issueBlockToken(TrustedDevice $device, ?DateTimeImmutable $trustAt): string
+    {
+        $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        $expires = new DateTimeImmutable('+24 hours');
+        if (null !== $trustAt && $trustAt > $expires) {
+            $expires = $trustAt;
+        }
+        $device->setBlockToken(hash('sha256', $token), $expires);
+
+        return $token;
+    }
+
+    private function dispatchAlertEmail(TrustedDevice $device, string $token, string $reason, ?DateTimeImmutable $trustAt): void
+    {
+        $user = $device->getUser();
+        if (null === $user || null === $user->getId() || null === $device->getId()) {
+            return;
+        }
+
+        $this->messageBus->dispatch(new DeviceAlertMessage(
+            $user->getId(),
+            $device->getId(),
+            $token,
+            $reason,
+            $trustAt?->format(DATE_ATOM),
+        ));
     }
 
     /**
@@ -137,7 +180,7 @@ class DeviceTrustScheduler
                 'trustScheduledAt' => $at->format(DATE_ATOM),
                 'reason' => $reason,
             ],
-            channels: [Notification::CHANNEL_IN_APP, Notification::CHANNEL_PUSH, Notification::CHANNEL_EMAIL],
+            channels: [Notification::CHANNEL_IN_APP, Notification::CHANNEL_PUSH],
             priority: Notification::PRIORITY_HIGH,
             actionUrl: '/user/security',
             actionRequired: true,
@@ -147,32 +190,7 @@ class DeviceTrustScheduler
             flush: false,
         );
 
-        // Email: needs a Brevo template (DEVICE_ALERT_TEMPLATE_ID). Without one, the alert is
-        // in-app / push only. A failure here must never block the flow.
-        $email = $user->getEmail();
-        if ('' === trim($this->alertTemplateId) || null === $email) {
-            return;
-        }
-
-        try {
-            $this->emailQueueService->addToQueue([
-                'to' => $email,
-                'name' => $user->getFullName(),
-                'subject' => 'Alerte de sécurité : nouvel appareil sur votre compte',
-                'templateId' => $this->alertTemplateId,
-                'priority' => EmailQueue::PRIORITY_HIGH,
-                'params' => [
-                    'full_name' => $user->getFullName(),
-                    'device_name' => self::label($device),
-                    'trusted_at' => $when,
-                    'reason' => $why,
-                    'security_url' => rtrim($this->frontendUrl, '/') . '/user/security',
-                    'website_name' => $this->websiteName,
-                ],
-            ]);
-        } catch (Throwable) {
-            // The in-app/push alert above is still created.
-        }
+        // The email (with the "This wasn't me" link) is sent by DeviceAlertMessageHandler.
     }
 
     public static function label(TrustedDevice $device): string
