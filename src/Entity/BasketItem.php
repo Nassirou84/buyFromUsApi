@@ -9,6 +9,7 @@ use DateTime;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Groups;
+use Symfony\Component\Serializer\Attribute\Ignore;
 
 #[ORM\Entity(repositoryClass: BasketItemRepository::class)]
 #[Groups(['basket:read'])]
@@ -205,11 +206,19 @@ class BasketItem implements \JsonSerializable
     }
 
     /**
-     * Current retail price of one unit, honouring the selected variant (same source as the price saved at add time).
+     * Current price of one unit, honouring the selected variant: the deal price while the product's deal is live and
+     * has enough units left for this line, else the normal price. Checkout charges it.
      */
     public function getUnitPrice(): float
     {
-        return (float) $this->product?->getActualPriceForVariant($this->variant);
+        return (float) $this->product?->getEffectivePriceForVariant($this->variant, max(1, (int) $this->quantity));
+    }
+
+    /** The deal this line is priced under, null at the normal price. */
+    #[Ignore]
+    public function getDealItem(): ?DealItem
+    {
+        return $this->product?->getActiveDealItem(max(1, (int) $this->quantity));
     }
 
     public function getQuantity(): ?int
@@ -230,6 +239,8 @@ class BasketItem implements \JsonSerializable
             'id' => $this->id,
             'createdAt' => $this->createdAt?->format(\DateTimeInterface::ATOM),
             'priceAtAdd' => $this->priceAtAdd,
+            // What checkout charges now (deal price while live); priceAtAdd is the price when it was added.
+            'unitPrice' => null !== $this->product ? $this->getUnitPrice() : null,
             'variant' => $this->variant,
             'size' => $this->size,
             'priceDropNotifiedAt' => $this->priceDropNotifiedAt?->format(\DateTimeInterface::ATOM),

@@ -16,6 +16,8 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
+use function strlen;
+
 /**
  * Size selection for products the admin marked as sold by size (Product::sizeSupport + sizeType).
  */
@@ -162,6 +164,37 @@ final class BasketSizeTest extends WebTestCase
         self::assertSame('32', SizeTypeEnum::PANTS->normalizeSize(32));
         self::assertSame('3XL', SizeTypeEnum::CLOTHING->normalizeSize('3xl'));
         self::assertNull(SizeTypeEnum::CLOTHING->normalizeSize(['M']));
+    }
+
+    public function testChildrenAndBabySizeTypes(): void
+    {
+        self::assertSame(['NB', '0-3M', '3-6M', '6-9M', '9-12M', '12-18M', '18-24M'], SizeTypeEnum::BABY_CLOTHING->sizes());
+        self::assertSame('0-3M', SizeTypeEnum::BABY_CLOTHING->normalizeSize(' 0-3m '));
+        self::assertSame('2T', SizeTypeEnum::KIDS_CLOTHING->sizes()[0]);
+        self::assertSame('10', SizeTypeEnum::KIDS_CLOTHING->normalizeSize(10));
+        self::assertNull(SizeTypeEnum::KIDS_CLOTHING->normalizeSize('XL'), 'adult sizes are not kids sizes');
+
+        $shoes = SizeTypeEnum::KIDS_SHOE->sizes();
+        self::assertSame(['16EU/1C', '35EU/3.5Y'], [$shoes[0], $shoes[array_key_last($shoes)]]);
+        self::assertSame('28EU/11C', SizeTypeEnum::KIDS_SHOE->normalizeSize('28 eu / 11c'));
+
+        foreach (SizeTypeEnum::values() as $value) {
+            self::assertLessThanOrEqual(20, strlen($value), 'fits Product::sizeType');
+        }
+    }
+
+    public function testAdminSellsAProductInChildrenSizes(): void
+    {
+        $category = (new Category())->setTitle('Enfants');
+        $this->em->persist($category);
+        $product = $this->product($category, 'P-KIDS');
+        $this->em->flush();
+
+        static::getContainer()->get(ProductService::class)->editProduct($product, ['sizeSupport' => 'true', 'sizeType' => 'kids_shoe']);
+
+        self::assertTrue($product->requiresSize());
+        self::assertSame('kids_shoe', $product->getSizeType());
+        self::assertSame('30EU/12.5C', $product->resolveSize('30EU/12.5C'));
     }
 
     private function product(Category $category, string $uid): Product

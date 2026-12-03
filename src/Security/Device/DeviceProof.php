@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Security\Device;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 /**
  * Result of checking the X-Device-* headers of one request.
  *
@@ -11,7 +13,10 @@ namespace App\Security\Device;
  * - valid   = true:  the signature checks out against the key named by keyId, so the request
  *                    really comes from the device holding that private key.
  * - error:          why a present proof is not valid (expired, replayed, bad signature...).
+ *
+ * A value object built through absent() / invalid() / valid(), not a service.
  */
+#[Exclude]
 final class DeviceProof
 {
     private function __construct(

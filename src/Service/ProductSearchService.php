@@ -45,11 +45,13 @@ use function usort;
 class ProductSearchService
 {
     /**
-     * What a hit carries back: the product card, plus what links it (iri for the wishlist, uid).
+     * What a hit carries back: the product card, plus what links it (iri for the wishlist, uid). The card's rating is
+     * the store's own reviews: productRate (sum of the live rates) / totalRates (how many).
      */
     public const CARD_FIELDS = [
         'uid', 'id', 'iri', 'slug', 'title', 'coverImage', 'actualPrice', 'lastPrice', 'amountSaved', 'productCondition',
-        'sellerChoice', 'primeDelivery', 'brand', 'category', 'subcategory',
+        'sellerChoice', 'primeDelivery', 'extendedWarranty', 'productRate', 'totalRates', 'brand', 'category',
+        'subcategory', 'dealPrice', 'onDeal', 'dealPercent', 'dealEndsAt', 'dealCampaign',
     ];
 
     /** Fields the text is searched in, with their weight. */
@@ -79,6 +81,8 @@ class ProductSearchService
         'primeDelivery' => [self::FILTER_BOOLEAN],
         'newArrivals' => [self::FILTER_BOOLEAN],
         'acceptReturn' => [self::FILTER_BOOLEAN],
+        'extendedWarranty' => [self::FILTER_BOOLEAN],
+        'onDeal' => [self::FILTER_BOOLEAN],
     ];
 
     /** Every product condition, in display order: an essential condition filter offers them all. */
@@ -349,6 +353,14 @@ class ProductSearchService
     {
         $active = self::activeFilters($criteria);
         $bool = ['filter' => [self::AVAILABLE]];
+        // A campaign page: every count and filter is within the campaign.
+        if (null !== $criteria->deal) {
+            $bool['filter'][] = ['term' => ['dealCampaign.slug' => $criteria->deal]];
+        }
+        // A collection page: its products only (none when it is unknown or inactive).
+        if (null !== $criteria->productIds) {
+            $bool['filter'][] = ['terms' => ['id' => $criteria->productIds]];
+        }
         if ('' !== $criteria->query) {
             $bool['should'] = [
                 // Every word somewhere in one field, with typos tolerated ("ordinatuer").
@@ -421,7 +433,8 @@ class ProductSearchService
             $price['lt'] = $criteria->maxPrice + 0.5;
         }
         if ([] !== $price) {
-            $active['price'] = ['range' => ['actualPrice' => $price]];
+            // What the shopper pays: the deal price while a deal is live.
+            $active['price'] = ['range' => ['effectivePrice' => $price]];
         }
         if (null !== $criteria->productCondition) {
             $active['productCondition'] = ['term' => ['productCondition' => $criteria->productCondition]];
@@ -445,6 +458,8 @@ class ProductSearchService
             'primeDelivery' => $criteria->primeDelivery,
             'newArrivals' => $criteria->newArrivals,
             'acceptReturn' => $criteria->acceptReturn,
+            'extendedWarranty' => $criteria->extendedWarranty,
+            'onDeal' => $criteria->onDeal,
             default => false,
         };
     }
@@ -483,7 +498,7 @@ class ProductSearchService
             $others = array_diff_key($active, [$name => true]);
             $aggs[$name] = match ($filter[0]) {
                 self::FILTER_TERM => ['filter' => self::allOf($others), 'aggs' => ['values' => ['terms' => ['field' => $filter[1], 'size' => $filter[2]]]]],
-                self::FILTER_RANGE => ['filter' => self::allOf($others), 'aggs' => ['values' => ['stats' => ['field' => 'actualPrice']]]],
+                self::FILTER_RANGE => ['filter' => self::allOf($others), 'aggs' => ['values' => ['stats' => ['field' => 'effectivePrice']]]],
                 default => ['filter' => self::allOf(array_merge(array_values($others), [self::booleanClause($name)]))],
             };
         }
@@ -683,8 +698,9 @@ class ProductSearchService
     {
         $sort = match ($order) {
             ProductSearchCriteria::ORDER_NEWEST => [['createdAt' => 'desc']],
-            ProductSearchCriteria::ORDER_PRICE_ASC => [['actualPrice' => ['order' => 'asc', 'missing' => '_last']]],
-            ProductSearchCriteria::ORDER_PRICE_DESC => [['actualPrice' => ['order' => 'desc', 'missing' => '_last']]],
+            ProductSearchCriteria::ORDER_PRICE_ASC => [['effectivePrice' => ['order' => 'asc', 'missing' => '_last']]],
+            ProductSearchCriteria::ORDER_PRICE_DESC => [['effectivePrice' => ['order' => 'desc', 'missing' => '_last']]],
+            ProductSearchCriteria::ORDER_DISCOUNT => [['dealPercent' => ['order' => 'desc', 'missing' => '_last']], ['createdAt' => 'desc']],
             default => [['_score' => 'desc'], ['createdAt' => 'desc']],
         };
         // Stable pages: equal values always come back in the same order.

@@ -37,6 +37,7 @@ final class ProductSearchDocumentBuilderTest extends KernelTestCase
             ->setIsAvailable(true)
             ->setSellerChoice(true)
             ->setPrimeDelivery(false)
+            ->setExtendedWarranty(true)
             ->setProductCondition('refurbished')
             ->setCategory($category)
             ->setSubcategory($subcategory)
@@ -88,6 +89,7 @@ final class ProductSearchDocumentBuilderTest extends KernelTestCase
         self::assertSame(['id' => null, 'title' => 'Computer or Workstation'], $document['subcategory']);
         self::assertTrue($document['isAvailable']);
         self::assertFalse($document['primeDelivery']);
+        self::assertTrue($document['extendedWarranty']);
     }
 
     public function testEveryDocumentFieldIsMapped(): void

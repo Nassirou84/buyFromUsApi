@@ -53,9 +53,13 @@ class ElasticsearchService
     }
 
     /**
-     * Creates the index with its settings and mapping when it does not exist yet (once per process).
+     * Creates the index with its settings and mapping when it does not exist yet, else adds the fields the current
+     * mapping has and the index lacks (once per process). The index is "dynamic: strict": without this, a document
+     * carrying a field added since the index was created (e.g. the deal fields) would be rejected until someone runs
+     * app:elasticsearch:reindex --recreate. Existing documents get the new fields when re-indexed.
      *
-     * @throws ElasticsearchException
+     * @throws ElasticsearchException when the index cannot take the current mapping (a field changed type or
+     *                                analyzer): app:elasticsearch:reindex --recreate is then needed
      */
     public function ensureIndex(): void
     {
@@ -64,6 +68,12 @@ class ElasticsearchService
         }
         if (404 === $this->request('HEAD', '/' . $this->index, null, [200, 404])['status']) {
             $this->createIndex();
+        } else {
+            try {
+                $this->request('PUT', '/' . $this->index . '/_mapping', ProductSearchDocumentBuilder::MAPPINGS, [200]);
+            } catch (ElasticsearchException $e) {
+                throw new ElasticsearchException(sprintf('The "%s" index cannot take the current mapping, run app:elasticsearch:reindex --recreate. %s', $this->index, $e->getMessage()), $e->getCode(), $e);
+            }
         }
         $this->indexChecked = true;
     }

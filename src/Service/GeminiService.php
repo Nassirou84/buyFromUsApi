@@ -68,7 +68,7 @@ CRITICAL RULES:
    - PHONES: remove every variant tied to a specific carrier (Verizon, AT&T, T-Mobile, Cricket, Boost, etc.). Keep only the unlocked ("Unlocked" / "Débloqué") versions; when several remain, they still differ by other attributes (storage, color, ...).
    - WARRANTIES: remove every variant that includes or adds a warranty, protection plan, AppleCare or similar service.
    - Keep every other variant (color, storage, capacity, pack size, model, ...), in the input order.
-7. SIZE TYPE: add a top-level key "sizeType" set to "clothing" (clothes sized XS, S, M, L, XL...), "pants" (waist sizes) or "shoe" when the product is sold by size (you merged size variants, or the product is clothing/footwear sized like that); otherwise null.
+7. SIZE TYPE: add a top-level key "sizeType" when the product is sold by size (you merged size variants, or the product is clothing/footwear sized like that), otherwise null. One of: "clothing" (adult clothes sized XS, S, M, L, XL...), "pants" (adult waist sizes), "shoe" (adult shoes), "baby_clothing" (baby clothes sized Newborn, 0-3 months... up to 24 months), "kids_clothing" (children's clothes sized 2T-5T or 6 to 16), "kids_shoe" (children's and toddler shoes, US sizes ending in C or Y).
 5. REFINEMENT:
    - Improve the clarity, grammar, and style of the French text while maintaining the original meaning.
    - Ensure that product titles and descriptions are polished and suitable for an e-commerce catalog.

@@ -240,7 +240,7 @@ services:
 
     products.boolean_filter:
       parent: 'api_platform.doctrine.orm.boolean_filter'
-      arguments: [{sellerChoice: ~, primeDelivery: ~}]
+      arguments: [{sellerChoice: ~, primeDelivery: ~, extendedWarranty: ~}]
       tags:
           - { name: api_platform.filter }
 

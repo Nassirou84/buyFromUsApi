@@ -26,12 +26,14 @@ use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Serializer\Attribute\Groups;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ApiResource(
     operations: [
         new Post(
             processor: RegisterStateProcessor::class,
             denormalizationContext: ['groups' => ['user:create']],
+            validationContext: ['groups' => ['user:create']],
         ),
         new GetCollection(
             security: "is_granted('ROLE_ADMIN')",
@@ -101,8 +103,13 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     /** @phpstan-ignore-next-line */
     private ?int $id = null;
 
+    // Checked on sign-up only (group user:create), so a profile edit still saves for an older account whose
+    // address is malformed. Paystack rejects addresses without a domain ending (`name@gmail`).
     #[ORM\Column(length: 180)]
     #[Groups(['user:create', 'user:login:read', 'user:admin:read'])]
+    #[Assert\NotBlank(groups: ['user:create'])]
+    #[Assert\Email(mode: Assert\Email::VALIDATION_MODE_HTML5, groups: ['user:create'])]
+    #[Assert\Length(max: 180, groups: ['user:create'])]
     private ?string $email = null;
 
     /**

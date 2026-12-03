@@ -155,11 +155,14 @@ final class ProductController extends AbstractController
         $product->setIsAvailable(isset($data['available']) ? $data['available'] == 'true' : false);
         $product->setCustomerSays($data['customerSays'] ?? null);
         $product->setOverallRating(isset($data['overallRating']) ? (float) $data['overallRating'] : null);
-        $product->setOverallRatingsCounts(isset($data['overallRatingCount']) ? (int) $data['overallRatingCount'] : null);
+        // The manager sends overallRatingsCounts; overallRatingCount is the older spelling (same as ProductService::editProduct).
+        $ratingsCount = $data['overallRatingsCounts'] ?? $data['overallRatingCount'] ?? null;
+        $product->setOverallRatingsCounts(null !== $ratingsCount && '' !== $ratingsCount ? (int) $ratingsCount : null);
         $product->setDetails(json_decode($data['details'] ?? null, true));
         $product->setFeatures(json_decode($data['features'] ?? null, true));
         $product->setVariants($variants);
         $product->setShowConditionChart('true' === ($data['showConditionChart'] ?? null));
+        $product->setExtendedWarranty('true' === ($data['extendedWarranty'] ?? null));
         $product->setSizeSupport($sizeSupport);
         $product->setSizeType($sizeType?->value);
         // The manager sends the final tags (inherited from the subcategory, minus the removed ones, plus its own);

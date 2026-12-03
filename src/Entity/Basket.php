@@ -191,11 +191,27 @@ class Basket
         return $this;
     }
 
+    /**
+     * What checkout charges for the items now: each line at its current unit price (the deal price while a deal is
+     * live), not the price it was added at.
+     */
     public function getTotalAmount(): float
     {
         $total = 0.0;
         foreach ($this->basketItems as $basketItem) {
-            $total += $basketItem->getPriceAtAdd() * $basketItem->getQuantity();
+            $total += $basketItem->getUnitPrice() * $basketItem->getQuantity();
+        }
+        return $total;
+    }
+
+    /** The part of getTotalAmount() a promo code can discount: the lines not bought at a deal price. */
+    public function getPromoEligibleAmount(): float
+    {
+        $total = 0.0;
+        foreach ($this->basketItems as $basketItem) {
+            if (null === $basketItem->getDealItem()) {
+                $total += $basketItem->getUnitPrice() * $basketItem->getQuantity();
+            }
         }
         return $total;
     }

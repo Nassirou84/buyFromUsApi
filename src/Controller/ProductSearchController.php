@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Entity\ProductCollection;
+use App\Entity\ProductCollectionItem;
 use App\Exception\ElasticsearchException;
+use App\Repository\ProductCollectionRepository;
 use App\Service\ProductSearchCriteria;
 use App\Service\ProductSearchService;
 use Psr\Log\LoggerInterface;
@@ -20,7 +23,7 @@ final class ProductSearchController extends AbstractController
      * Public (no login needed): storefront product search on Elasticsearch. Available products only.
      *
      * GET ?q=mini pc&category=&subcategory=&brand[]=&size[]=&productCondition=&minPrice=&maxPrice=&sellerChoice=true
-     *     &primeDelivery=true&newArrivals=true&acceptReturn=true&order=relevance|newest|price_asc|price_desc&page=1
+     *     &collection={id}&primeDelivery=true&newArrivals=true&acceptReturn=true&extendedWarranty=true&order=relevance|newest|price_asc|price_desc&page=1
      *     &itemsPerPage=12 (max 48)
      * => {"query": "mini pc", "order": "relevance", "page": 1, "itemsPerPage": 12, "totalItems": 3,
      *     "member": [{"@id": "/api/products/5", "uid": ..., "slug", "title", "coverImage", "actualPrice", "lastPrice", ...}],
@@ -39,13 +42,25 @@ final class ProductSearchController extends AbstractController
      * Elasticsearch is off or down: the storefront then falls back to GET /api/products.
      */
     #[Route('/api/search/products', name: 'app_product_search', methods: ['GET'])]
-    public function __invoke(Request $request, ProductSearchService $search, LoggerInterface $logger): JsonResponse
+    public function __invoke(Request $request, ProductSearchService $search, ProductCollectionRepository $collections, LoggerInterface $logger): JsonResponse
     {
         if (!$search->isEnabled()) {
             return $this->json(['error' => 'search_unavailable'], Response::HTTP_SERVICE_UNAVAILABLE);
         }
 
         $criteria = ProductSearchCriteria::fromQuery($request->query->all());
+        // A collection page: its products only, none when the collection is unknown or inactive.
+        if (null !== $criteria->collection) {
+            $collection = $collections->find($criteria->collection);
+            $criteria = $criteria->withProductIds(
+                $collection instanceof ProductCollection && $collection->isActive()
+                    ? array_values(array_filter(array_map(
+                        static fn (ProductCollectionItem $item): ?int => $item->getProduct()->getId(),
+                        $collection->getItems()->toArray(),
+                    )))
+                    : [],
+            );
+        }
         try {
             $result = $search->search($criteria);
         } catch (ElasticsearchException $e) {
