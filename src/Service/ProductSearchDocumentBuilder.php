@@ -87,6 +87,9 @@ class ProductSearchDocumentBuilder
             // actualPrice): price filters, statistics and sorting use it.
             'dealPrice' => ['type' => 'double'],
             'effectivePrice' => ['type' => 'double'],
+            // Variants the customer can pick ("3 options" on the card) and the lowest price among them ("From ...").
+            'variantCount' => ['type' => 'integer'],
+            'fromPrice' => ['type' => 'double'],
             'productCondition' => self::FOLDED_KEYWORD,
             'sellerChoice' => ['type' => 'boolean'],
 
@@ -163,6 +166,8 @@ class ProductSearchDocumentBuilder
             'amountSaved' => null !== $product->getLastPrice() ? $product->getAmountSaved() : null,
             'dealPrice' => $dealPrice,
             'effectivePrice' => $dealPrice ?? $actualPrice,
+            'variantCount' => $product->getVariantCount(),
+            'fromPrice' => $product->getFromPrice(),
             'productCondition' => $product->getProductCondition(),
             'sellerChoice' => (bool) $product->isSellerChoice(),
 

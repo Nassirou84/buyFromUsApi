@@ -45,7 +45,7 @@ class DealItemRepository extends ServiceEntityRepository
     }
 
     /**
-     * Adds $quantity to the units sold, in one statement (no lost update between two payments).
+     * Adds one paid order line of $quantity units, in one statement (no lost update between two payments).
      *
      * @return int the new sold quantity
      */
@@ -53,10 +53,19 @@ class DealItemRepository extends ServiceEntityRepository
     {
         $connection = $this->getEntityManager()->getConnection();
         $connection->executeStatement(
-            'UPDATE deal_item SET sold_quantity = sold_quantity + :quantity WHERE id = :id',
+            'UPDATE deal_item SET sold_quantity = sold_quantity + :quantity, purchase_count = purchase_count + 1 WHERE id = :id',
             ['quantity' => $quantity, 'id' => $item->getId()],
         );
 
         return (int) $connection->fetchOne('SELECT sold_quantity FROM deal_item WHERE id = :id', ['id' => $item->getId()]);
+    }
+
+    /** Counts $quantity units put in a basket at the deal price, in one statement. */
+    public function incrementBasketAdds(DealItem $item, int $quantity): void
+    {
+        $this->getEntityManager()->getConnection()->executeStatement(
+            'UPDATE deal_item SET basket_add_count = basket_add_count + 1, basket_add_quantity = basket_add_quantity + :quantity WHERE id = :id',
+            ['quantity' => $quantity, 'id' => $item->getId()],
+        );
     }
 }

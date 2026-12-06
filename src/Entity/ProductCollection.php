@@ -52,6 +52,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 )]
 #[ORM\Entity(repositoryClass: ProductCollectionRepository::class)]
 #[ORM\HasLifecycleCallbacks]
+#[ORM\Index(name: 'IDX_COLLECTION_HOMEPAGE', columns: ['is_active', 'display_on_home_page'])]
 class ProductCollection
 {
     public const DEFAULT_COLOR = '#004AC6';
@@ -92,6 +93,16 @@ class ProductCollection
     #[ORM\Column]
     #[Groups(['collection:write'])]
     private bool $isActive = true;
+
+    /** Shown on the storefront's homepage (GET /api/collections/homepage) while also active. */
+    #[ORM\Column(options: ['default' => false])]
+    #[Groups(['collection:write'])]
+    private bool $displayOnHomePage = false;
+
+    /** Storefront clicks on the collection (POST /api/collections/{id}/click), at most one per visitor per window. */
+    #[ORM\Column(options: ['default' => 0])]
+    #[Groups(['collection:read'])]
+    private int $clickCount = 0;
 
     #[ORM\Column]
     #[Groups(['collection:read'])]
@@ -186,6 +197,25 @@ class ProductCollection
         $this->isActive = $isActive;
 
         return $this;
+    }
+
+    #[Groups(['collection:read'])]
+    #[SerializedName('displayOnHomePage')]
+    public function isDisplayOnHomePage(): bool
+    {
+        return $this->displayOnHomePage;
+    }
+
+    public function setDisplayOnHomePage(bool $displayOnHomePage): static
+    {
+        $this->displayOnHomePage = $displayOnHomePage;
+
+        return $this;
+    }
+
+    public function getClickCount(): int
+    {
+        return $this->clickCount;
     }
 
     public function getCreatedAt(): DateTime

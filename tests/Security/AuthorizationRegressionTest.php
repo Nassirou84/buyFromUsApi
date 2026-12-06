@@ -7,12 +7,17 @@ namespace App\Tests\Security;
 use ApiPlatform\Metadata\HttpOperation;
 use ApiPlatform\Metadata\Resource\Factory\ResourceMetadataCollectionFactoryInterface;
 use App\Entity\Basket;
+use App\Entity\DealCampaign;
 use App\Entity\Product;
+use App\Entity\ProductCollection;
 use App\Entity\PromoCode;
 use App\Entity\Setting;
 use App\Entity\User;
 use App\Service\CurrencyProvider;
+use App\Service\DealService;
+use App\Service\ProductCollectionService;
 use App\Service\SettingService;
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -81,7 +86,9 @@ final class AuthorizationRegressionTest extends WebTestCase
         $resource = $factory->create(Product::class)[0];
 
         $contexts = [['resource', $resource->getNormalizationContext()]];
-        foreach ($resource->getOperations() as $name => $operation) {
+        // Operations is iterable, not an array (no [] access): keyed by operation name.
+        $operations = iterator_to_array($resource->getOperations() ?? []);
+        foreach ($operations as $name => $operation) {
             $contexts[] = [$name, $operation->getNormalizationContext()];
         }
 
@@ -90,7 +97,7 @@ final class AuthorizationRegressionTest extends WebTestCase
             if (!in_array('product:read:admin', $groups, true)) {
                 continue;
             }
-            $operation = $resource->getOperations()[$name] ?? null;
+            $operation = $operations[$name] ?? null;
             self::assertStringContainsString(
                 'ROLE_ADMIN',
                 (string) $operation?->getSecurity(),
@@ -100,6 +107,8 @@ final class AuthorizationRegressionTest extends WebTestCase
 
         $storefrontGroups = ['product:read', 'product:read:details', 'order:read', 'wishlist:read', 'basket:read'];
         $product = (new Product())->setUsdPrice(100.0)->setFullPrice(130.0)->setLatestPrice(138.0);
+        // An id so API Platform can generate the product's IRI during normalization.
+        (new \ReflectionProperty(Product::class, 'id'))->setValue($product, 1);
         $data = static::getContainer()->get('serializer')->normalize($product, null, ['groups' => $storefrontGroups]);
 
         foreach (['usdPrice', 'fullPrice', 'latestPrice'] as $field) {
@@ -502,8 +511,13 @@ final class AuthorizationRegressionTest extends WebTestCase
 
         self::assertArrayNotHasKey('authorizationCode', $data);
         self::assertArrayNotHasKey('customer', $data);
-        self::assertArrayHasKey('cardLast4', $data);
+        // The last 4 digits are only for trusted devices (payment_method:read:details, see DeviceBindingTest).
+        self::assertArrayNotHasKey('cardLast4', $data);
         self::assertArrayHasKey('cardBrand', $data);
+
+        $details = static::getContainer()->get('serializer')->normalize($method, null, ['groups' => ['payment_method:read', 'payment_method:read:details']]);
+        self::assertArrayNotHasKey('authorizationCode', $details);
+        self::assertArrayHasKey('cardLast4', $details);
     }
 
     public function testPublicFaqIsReadableWithoutLogin(): void
@@ -633,5 +647,86 @@ final class AuthorizationRegressionTest extends WebTestCase
         $this->client->loginUser($this->createUser('other@test.com'));
         $this->json('GET', '/api/basket/user-basket', []);
         self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testHomepageCollectionsArePublic(): void
+    {
+        // Storefront homepage: anonymous read, empty list rather than 401.
+        $this->client->request('GET', '/api/collections/homepage');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(['member' => []], json_decode((string) $this->client->getResponse()->getContent(), true));
+    }
+
+    public function testAnonymousCannotSetCollectionOnHomepage(): void
+    {
+        $collection = $this->createCollection(true);
+
+        $this->client->request('PATCH', '/api/admin/collections/' . $collection->getId(), [], [], [
+            'CONTENT_TYPE' => 'application/merge-patch+json',
+            'HTTP_ACCEPT' => 'application/json',
+        ], json_encode(['displayOnHomePage' => true]));
+
+        self::assertResponseStatusCodeSame(401);
+    }
+
+    public function testCollectionClickIsPublicAndCountedOncePerVisitor(): void
+    {
+        $collection = $this->createCollection(true);
+        $inactive = $this->createCollection(false);
+
+        $this->client->request('POST', '/api/collections/' . $collection->getId() . '/click');
+        self::assertResponseStatusCodeSame(204);
+        $this->client->request('POST', '/api/collections/' . $inactive->getId() . '/click');
+        self::assertResponseStatusCodeSame(404);
+
+        // Once per visitor per window. Called on the service: the test cache (array adapter) is reset after each
+        // HTTP request, so it cannot hold the window between two of them.
+        $service = static::getContainer()->get(ProductCollectionService::class);
+        self::assertTrue($service->recordClick($collection, '10.0.0.1'));
+        self::assertFalse($service->recordClick($collection, '10.0.0.1'));
+        self::assertTrue($service->recordClick($collection, '10.0.0.2'));
+
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $em->clear();
+        self::assertSame(3, $em->find(ProductCollection::class, $collection->getId())?->getClickCount());
+        self::assertSame(0, $em->find(ProductCollection::class, $inactive->getId())?->getClickCount());
+    }
+
+    public function testDealClickIsPublicAndOnlyForLiveCampaigns(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $live = (new DealCampaign())->setTitle('Live')->setSlug('live-deal')
+            ->setStartsAt(new DateTimeImmutable('-1 hour'))->setEndsAt(new DateTimeImmutable('+1 hour'));
+        $ended = (new DealCampaign())->setTitle('Ended')->setSlug('ended-deal')
+            ->setStartsAt(new DateTimeImmutable('-2 hours'))->setEndsAt(new DateTimeImmutable('-1 hour'));
+        $em->persist($live);
+        $em->persist($ended);
+        $em->flush();
+
+        $this->client->request('POST', '/api/deals/live-deal/click');
+        self::assertResponseStatusCodeSame(204);
+        $this->client->request('POST', '/api/deals/ended-deal/click');
+        self::assertResponseStatusCodeSame(404);
+
+        $service = static::getContainer()->get(DealService::class);
+        $campaign = $em->find(DealCampaign::class, $live->getId());
+        self::assertNotNull($campaign);
+        self::assertTrue($service->recordClick($campaign, '10.0.0.1'));
+        self::assertFalse($service->recordClick($campaign, '10.0.0.1'));
+
+        $em->clear();
+        self::assertSame(2, $em->find(DealCampaign::class, $live->getId())?->getClickCount());
+        self::assertSame(0, $em->find(DealCampaign::class, $ended->getId())?->getClickCount());
+    }
+
+    private function createCollection(bool $active): ProductCollection
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $collection = (new ProductCollection())->setTitle('Summer')->setIsActive($active);
+        $em->persist($collection);
+        $em->flush();
+
+        return $collection;
     }
 }

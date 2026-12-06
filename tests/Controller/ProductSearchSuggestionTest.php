@@ -143,14 +143,18 @@ final class ProductSearchSuggestionTest extends WebTestCase
 
     public function testAnIndexWriteClearsTheCachedPredictions(): void
     {
+        // On the service, within one container: over HTTP the kernel is rebooted (dropping the search stub) or, without
+        // reboot, the test cache (array adapter) is reset after each request, so the cache could not be observed.
+        $suggestions = static::getContainer()->get(\App\Service\ProductSearchSuggestionService::class);
+
         $this->elasticsearch = static fn (): array => ['brands' => [], 'keywords' => ['Mini PC'], 'products' => []];
-        self::assertSame([['type' => 'key', 'key' => 'Mini PC']], $this->suggest('mini')['suggestions']);
+        self::assertSame([['type' => 'key', 'key' => 'Mini PC']], $suggestions->suggest('mini'));
 
         $this->elasticsearch = static fn (): array => ['brands' => [], 'keywords' => ['Mini PC', 'Mini tour'], 'products' => []];
-        self::assertCount(1, $this->suggest('mini')['suggestions'], 'still the cached answer');
+        self::assertCount(1, $suggestions->suggest('mini'), 'still the cached answer');
 
         static::getContainer()->get(\App\Service\ElasticsearchService::class)->clearSearchCache();
-        self::assertCount(2, $this->suggest('mini')['suggestions']);
+        self::assertCount(2, $suggestions->suggest('mini'));
     }
 
     public function testFallsBackToTheDatabaseWhenElasticsearchFails(): void

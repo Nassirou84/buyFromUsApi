@@ -165,6 +165,36 @@ class GcsUploaderService
     }
 
     /**
+     * Uploads a resource from the admin resource uploader under "resources/{purpose}/{type}s/" and returns its
+     * public URL. The caller has already checked the type, purpose, size and MIME type.
+     */
+    public function uploadResource(UploadedFile $file, string $type, string $purpose): string
+    {
+        $originalFilename = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+        $safeFilename = (string) $this->sluggerInterface->slug($originalFilename)->lower();
+        $fileName = sprintf(
+            'resources/%s/%ss/%s-%s.%s',
+            $this->sluggerInterface->slug($purpose)->lower(),
+            $this->sluggerInterface->slug($type)->lower(),
+            '' !== $safeFilename ? $safeFilename : 'file',
+            uniqid(),
+            $file->guessExtension() ?? $file->getClientOriginalExtension(),
+        );
+
+        $this->storageBucket->upload(
+            fopen($file->getPathname(), 'r'),
+            [
+                'name' => $fileName,
+                'metadata' => [
+                    'contentType' => $file->getMimeType(),
+                ],
+            ],
+        );
+
+        return sprintf('https://storage.googleapis.com/%s/%s', $this->storageBucket->name(), $fileName);
+    }
+
+    /**
      * Deletes the object behind a public bucket URL. URLs that do not belong to this
      * bucket (e.g. external images) are left alone. Returns whether an object was deleted.
      */

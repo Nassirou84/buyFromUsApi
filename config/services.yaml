@@ -33,20 +33,6 @@ services:
         autowire: true      # Automatically injects dependencies in your services.
         autoconfigure: true # Automatically registers your services as commands, event subscribers, etc.
 
-    App\Service\AuthCodeService:
-        arguments:
-            $cacheInterface: '@auth_codes.cache'
-
-    # Custom throttles share the dedicated rate-limiter cache pool (see cache.yaml),
-    # so every rate limiter in the app leans on the same isolated cache store.
-    App\Service\RateLimiterService:
-        arguments:
-            $cacheInterface: '@rate_limiter.cache'
-
-    App\Service\RequestThrottleService:
-        arguments:
-            $cache: '@rate_limiter.cache'
-
     # shared arguments injected into every App\MessageHandler\MessageHandlerParentClass subclass
     _instanceof:
         App\MessageHandler\MessageHandlerParentClass:
@@ -115,6 +101,25 @@ services:
         autowire: true
         autoconfigure: true
         public: true
+
+    # Below the App\ and App\Service\ resources on purpose: defined above them, these were replaced by plain
+    # autowired definitions and silently got cache.app instead of their dedicated pools.
+    App\Service\AuthCodeService:
+        public: true
+        arguments:
+            $cacheInterface: '@auth_codes.cache'
+
+    # Custom throttles share the dedicated rate-limiter cache pool (see cache.yaml),
+    # so every rate limiter in the app leans on the same isolated cache store.
+    App\Service\RateLimiterService:
+        public: true
+        arguments:
+            $cacheInterface: '@rate_limiter.cache'
+
+    App\Service\RequestThrottleService:
+        public: true
+        arguments:
+            $cache: '@rate_limiter.cache'
 
     App\Command\ProcessEmailQueueCommand:
         arguments:
@@ -398,3 +403,25 @@ services:
     App\Service\ProductSearchService:
         arguments:
             $conditionCategories: '%search_condition_categories%'
+
+when@test:
+    services:
+        # Keeps a KernelBrowser::loginUser() login across the requests of a test (the /api firewall is stateless).
+        App\Tests\Support\PersistentTestLoginTokenStorage:
+            decorates: security.untracked_token_storage
+            arguments:
+                $inner: '@.inner'
+                $userProvider: '@security.user.provider.concrete.app_user_provider'
+
+        # Keeps the nonces, throttles and attempt counters for the whole test (emptied before each test).
+        App\Tests\Support\PersistentTestCachePool:
+            decorates: rate_limiter.cache
+
+        # A new test client starts logged out with an empty rate-limiter cache (like a new browser).
+        App\Tests\Support\FreshTestClient:
+            class: Symfony\Bundle\FrameworkBundle\KernelBrowser
+            decorates: test.client
+            shared: false
+            public: true
+            factory: ['App\Tests\Support\FreshTestClient', 'create']
+            arguments: ['@.inner']

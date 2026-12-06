@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Entity\Faq;
 use App\Entity\FaqCategory;
 use App\Repository\FaqCategoryRepository;
+use App\Repository\FaqRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -39,6 +40,37 @@ final class FaqController extends AbstractController
             $categories,
             static fn (array $category): bool => [] !== $category['items'],
         )));
+    }
+
+    /**
+     * Public: a visitor's answer to "Was this helpful?" under a published question. Body {"helpful": bool,
+     * "previous": bool|null}: "previous" is the answer the visitor gave before on this device, taken back when they
+     * change their mind (sending the same answer again changes nothing). Responds with the new counts.
+     * Throttled per IP (RouteRateLimitListener, limiter "faq_vote").
+     */
+    #[Route('api/faq/{id}/vote', name: 'app_faq_vote', requirements: ['id' => '\d+'], methods: ['POST'])]
+    public function vote(int $id, Request $request, FaqRepository $faqRepository): JsonResponse
+    {
+        $faq = $faqRepository->find($id);
+        if (null === $faq || !$faq->isPublished()) {
+            return $this->json(['error' => 'faq_not_found'], Response::HTTP_NOT_FOUND);
+        }
+
+        $body = json_decode($request->getContent(), true);
+        $helpful = \is_array($body) ? ($body['helpful'] ?? null) : null;
+        $previous = \is_array($body) ? ($body['previous'] ?? null) : null;
+        if (!\is_bool($helpful) || (null !== $previous && !\is_bool($previous))) {
+            return $this->json(['error' => 'Expected {"helpful": true|false, "previous": true|false|null}.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        $faqRepository->recordVote($faq, $helpful, $previous);
+
+        return $this->json([
+            'id' => (string) $faq->getId(),
+            'helpfulCount' => $faq->getHelpfulCount(),
+            'notHelpfulCount' => $faq->getNotHelpfulCount(),
+            'satisfactionRate' => $faq->getSatisfactionRate(),
+        ]);
     }
 
     /**
@@ -247,7 +279,8 @@ final class FaqController extends AbstractController
                 ->setHighlight($itemData['highlight'])
                 ->setTags($itemData['tags'])
                 ->setCta($itemData['cta'])
-                ->setSatisfactionRate($itemData['satisfactionRate']);
+                // Once visitors have voted, the rate comes from their votes, not from the editor.
+                ->setSatisfactionRate($item->hasVotes() ? $item->getVotedSatisfactionRate() : $itemData['satisfactionRate']);
         }
     }
 
@@ -485,6 +518,8 @@ final class FaqController extends AbstractController
                 'tags' => $item->getTags(),
                 'cta' => $item->getCta(),
                 'satisfactionRate' => $item->getSatisfactionRate(),
+                'helpfulCount' => $item->getHelpfulCount(),
+                'notHelpfulCount' => $item->getNotHelpfulCount(),
             ];
         }
 

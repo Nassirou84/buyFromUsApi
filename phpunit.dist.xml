@@ -46,5 +46,6 @@
     </source>
 
     <extensions>
+        <bootstrap class="App\Tests\Support\ResetTestLoginExtension"/>
     </extensions>
 </phpunit>

@@ -17,6 +17,11 @@ class Payment
 
     // Payment statuses
     const STATUS_PENDING = 'pending';
+    // Set by the live Paystack flow (PaymentFinalizationService), passing through
+    // Paystack's own 'success' charge status.
+    const STATUS_SUCCESS = 'success';
+    // Set by OrderService::placeNewOrder, a pre-Paystack direct order path that is
+    // no longer called from any controller; kept for existing rows written by it.
     const STATUS_COMPLETED = 'completed';
     const STATUS_FAILED = 'failed';
     const STATUS_REFUNDED = 'refunded';

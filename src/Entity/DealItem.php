@@ -12,6 +12,8 @@ use Doctrine\ORM\Mapping as ORM;
 /**
  * One product of a deal campaign: its discount and optional quantity limit. soldQuantity counts the units paid at
  * the deal price (see DealService::recordSale); once it reaches the limit the product is back at its normal price.
+ * The basket and purchase counters (basketAddCount, basketAddQuantity, purchaseCount) are statistics for the manager,
+ * written with single UPDATE statements (DealItemRepository), never through the ORM.
  */
 #[ORM\Entity(repositoryClass: DealItemRepository::class)]
 #[ORM\UniqueConstraint(name: 'UNIQ_DEAL_ITEM_PRODUCT', columns: ['campaign_id', 'product_id'])]
@@ -43,6 +45,18 @@ class DealItem
 
     #[ORM\Column(options: ['default' => 0])]
     private int $soldQuantity = 0;
+
+    /** Times the product was put in a basket (new line or more units) at the deal price; see DealService::recordBasketAdd. */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $basketAddCount = 0;
+
+    /** Units put in a basket at the deal price (removals are not subtracted). */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $basketAddQuantity = 0;
+
+    /** Paid order lines bought at the deal price (soldQuantity counts their units). */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $purchaseCount = 0;
 
     /** The admin confirmed this discount even though it sells below cost. */
     #[ORM\Column(options: ['default' => false])]
@@ -123,6 +137,21 @@ class DealItem
     public function getSoldQuantity(): int
     {
         return $this->soldQuantity;
+    }
+
+    public function getBasketAddCount(): int
+    {
+        return $this->basketAddCount;
+    }
+
+    public function getBasketAddQuantity(): int
+    {
+        return $this->basketAddQuantity;
+    }
+
+    public function getPurchaseCount(): int
+    {
+        return $this->purchaseCount;
     }
 
     public function isAllowLoss(): bool

@@ -179,12 +179,17 @@ TEXT;
         }
 
         if (self::IMAGE_MODE_POLISH === $mode) {
-            // The main image must stay the source photo: only its resolution and its shadows are improved.
-            $lines[] = 'Task: enhance the attached photo for use as the main catalog image. Make ONLY these two changes:';
+            // The main image must stay the source photo: only its resolution, its shadows and the language of its
+            // text change. The store sells in French, so any visible text is rewritten in French, in the store's font.
+            $lines[] = 'Task: enhance the attached photo for use as the main catalog image. Make ONLY these three changes:';
             $lines[] = '- Resolution: upscale it and make it sharper and cleaner (remove blur, noise, pixelation and compression artifacts).';
             $lines[] = '- Shadows: reduce harsh or dark shadows so the product is evenly lit.';
+            $lines[] = '- Text: if the image shows any written text (labels, callouts, captions, badges, specification names and '
+                . 'values, units), translate every word of it into French and rewrite it in the Montserrat typeface, in the same '
+                . 'place, size, colour and weight. Keep brand names, model names, logos and numbers exactly as they are. If the '
+                . 'image has no text, do not add any.';
             $lines[] = 'Change NOTHING else: keep exactly the same product, background, framing, crop, camera angle, composition, colours, '
-                . 'text, tags and labels. Do not remove, add, move or restyle anything.';
+                . 'tags and labels. Do not remove, add, move or restyle anything.';
         } else {
             $style = $context['style'] ?? null;
             $direction = self::IMAGE_STYLES[$style] ?? self::IMAGE_STYLES['lifestyle'];
@@ -212,7 +217,7 @@ TEXT;
             // The store sells in French: whatever text the model draws must be French, whatever the source language.
             $lines[] = 'Language: every word written in the image (labels, callouts, specification names and values, units, '
                 . 'badges, captions) must be in French. Translate the specifications and product facts above into French '
-                . 'before writing them. Keep brand names, model names and numbers exactly as they are.';
+                . 'before writing them, and write them in the Montserrat typeface. Keep brand names, model names and numbers exactly as they are.';
             $lines[] = 'No price, no watermark, no store logo.';
         }
 

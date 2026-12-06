@@ -56,9 +56,17 @@ class Faq
     #[ORM\Column(type: 'json', nullable: true)]
     private ?array $cta = null;
 
-    /** Share of positive votes, between 0 and 1. */
+    /** Share of positive votes, between 0 and 1 (kept in step with the counts below once visitors have voted). */
     #[ORM\Column]
     private float $satisfactionRate = 0.0;
+
+    /** Visitors who answered "yes" to "Was this helpful?" on the storefront. */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $helpfulCount = 0;
+
+    /** Visitors who answered "no". */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $notHelpfulCount = 0;
 
     public function getId(): ?int
     {
@@ -189,5 +197,28 @@ class Faq
         $this->satisfactionRate = $satisfactionRate;
 
         return $this;
+    }
+
+    public function getHelpfulCount(): int
+    {
+        return $this->helpfulCount;
+    }
+
+    public function getNotHelpfulCount(): int
+    {
+        return $this->notHelpfulCount;
+    }
+
+    public function hasVotes(): bool
+    {
+        return $this->helpfulCount + $this->notHelpfulCount > 0;
+    }
+
+    /** Share of "yes" among the votes, 0 without any. */
+    public function getVotedSatisfactionRate(): float
+    {
+        $total = $this->helpfulCount + $this->notHelpfulCount;
+
+        return $total > 0 ? $this->helpfulCount / $total : 0.0;
     }
 }

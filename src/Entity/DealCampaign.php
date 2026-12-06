@@ -106,6 +106,11 @@ class DealCampaign
     #[Groups(['deal:write'])]
     private bool $isActive = true;
 
+    /** Storefront clicks on the campaign (POST /api/deals/{slug}/click), at most one per visitor per window. */
+    #[ORM\Column(options: ['default' => 0])]
+    #[Groups(['deal:read'])]
+    private int $clickCount = 0;
+
     #[ORM\Column]
     #[Groups(['deal:read'])]
     private DateTimeImmutable $createdAt;
@@ -274,6 +279,11 @@ class DealCampaign
         return $this;
     }
 
+    public function getClickCount(): int
+    {
+        return $this->clickCount;
+    }
+
     public function getCreatedAt(): DateTimeImmutable
     {
         return $this->createdAt;
@@ -296,5 +306,26 @@ class DealCampaign
     public function getProductCount(): int
     {
         return $this->items->count();
+    }
+
+    /** Times its products were put in a basket while it was live (see DealItem::getBasketAddCount()). */
+    #[Groups(['deal:read'])]
+    public function getBasketAddCount(): int
+    {
+        return array_sum(array_map(static fn (DealItem $item): int => $item->getBasketAddCount(), $this->items->toArray()));
+    }
+
+    /** Paid order lines bought at its deal prices. */
+    #[Groups(['deal:read'])]
+    public function getPurchaseCount(): int
+    {
+        return array_sum(array_map(static fn (DealItem $item): int => $item->getPurchaseCount(), $this->items->toArray()));
+    }
+
+    /** Units paid at its deal prices. */
+    #[Groups(['deal:read'])]
+    public function getSoldQuantity(): int
+    {
+        return array_sum(array_map(static fn (DealItem $item): int => $item->getSoldQuantity(), $this->items->toArray()));
     }
 }
