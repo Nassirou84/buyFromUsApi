@@ -20,7 +20,7 @@ use function max;
 
 /**
  * Abuse guards on public routes that cost money (Paystack, Google) or write rows
- * (guest baskets). Limits are in config/packages/rate_limiter.yaml and sit well
+ * (guest baskets, FAQ votes). Limits are in config/packages/rate_limiter.yaml and sit well
  * above what a real shopper does, so only scripts reach them. Over the limit the
  * route answers 429 {"error": "too_many_requests"} with a Retry-After header.
  *
@@ -39,6 +39,7 @@ final class RouteRateLimitListener
         'app_paystack_verify_payment' => 'payment_verify',
         'app_paystack_abort_payment' => 'payment_abort',
         'app_guest_actionapp_guest_action_create_or_retrieve' => 'guest_basket',
+        'app_faq_vote' => 'faq_vote',
     ];
 
     /** Routes checked after the firewall, keyed by user id, or IP for guests. */
@@ -58,6 +59,7 @@ final class RouteRateLimitListener
         #[Autowire(service: 'limiter.payment_abort')] RateLimiterFactoryInterface $paymentAbort,
         #[Autowire(service: 'limiter.guest_basket')] RateLimiterFactoryInterface $guestBasket,
         #[Autowire(service: 'limiter.basket_add')] RateLimiterFactoryInterface $basketAdd,
+        #[Autowire(service: 'limiter.faq_vote')] RateLimiterFactoryInterface $faqVote,
     ) {
         $this->limiters = [
             'google_login' => $googleLogin,
@@ -65,6 +67,7 @@ final class RouteRateLimitListener
             'payment_abort' => $paymentAbort,
             'guest_basket' => $guestBasket,
             'basket_add' => $basketAdd,
+            'faq_vote' => $faqVote,
         ];
     }
 

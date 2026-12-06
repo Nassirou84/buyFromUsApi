@@ -36,7 +36,7 @@ use function strlen;
 final class RefundService
 {
     /** Payment statuses meaning the money was actually collected. */
-    private const SETTLED_PAYMENT_STATUSES = ['success', Payment::STATUS_COMPLETED];
+    private const SETTLED_PAYMENT_STATUSES = [Payment::STATUS_SUCCESS, Payment::STATUS_COMPLETED];
 
     /** Outcomes of syncWithGateway(). */
     public const SYNC_UPDATED = 'updated';

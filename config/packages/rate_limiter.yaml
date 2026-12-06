@@ -101,3 +101,11 @@ framework:
             interval: '1 minute'
             cache_pool: rate_limiter.cache
             lock_factory: null
+        # POST /api/faq/{id}/vote: one click on "Was this helpful?". A visitor votes on a
+        # handful of questions; generous for shoppers sharing an IP (CGNAT).
+        faq_vote:
+            policy: 'sliding_window'
+            limit: 60
+            interval: '10 minutes'
+            cache_pool: rate_limiter.cache
+            lock_factory: null

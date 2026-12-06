@@ -649,6 +649,53 @@ class Product
     }
 
     /**
+     * How many variants (options) the customer can pick from, for the listing cards ("3 options"): the variants that
+     * have a title or name. 0 for a product without variants.
+     */
+    #[Groups(['product:read'])]
+    public function getVariantCount(): int
+    {
+        $count = 0;
+        foreach ($this->variants ?? [] as $variant) {
+            if (is_array($variant) && null !== self::getVariantLabel($variant)) {
+                ++$count;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * The lowest price the customer can pay for the product or one of its variants (the deal price while a deal is
+     * live), for the listing cards ("From 45 000 FCFA"). Null for a product without variants.
+     */
+    #[Groups(['product:read'])]
+    public function getFromPrice(): ?float
+    {
+        if (0 === $this->getVariantCount()) {
+            return null;
+        }
+        $deal = $this->getActiveDealItem();
+        $prices = [];
+        $main = $this->getActualPrice();
+        if (null !== $main && $main > 0) {
+            $prices[] = $main;
+        }
+        foreach ($this->getActualVariants() ?? [] as $variant) {
+            $price = $variant['actualPrice'] ?? null;
+            if (is_numeric($price) && (float) $price > 0) {
+                $prices[] = (float) $price;
+            }
+        }
+        if ([] === $prices) {
+            return null;
+        }
+        $lowest = min($prices);
+
+        return null !== $deal ? $deal->apply($lowest) : $lowest;
+    }
+
+    /**
      * Title/name identifying a variant object, or null when it has none.
      *
      * @param array<string, mixed>|null $variant

@@ -51,7 +51,7 @@ class ProductSearchService
     public const CARD_FIELDS = [
         'uid', 'id', 'iri', 'slug', 'title', 'coverImage', 'actualPrice', 'lastPrice', 'amountSaved', 'productCondition',
         'sellerChoice', 'primeDelivery', 'extendedWarranty', 'productRate', 'totalRates', 'brand', 'category',
-        'subcategory', 'dealPrice', 'onDeal', 'dealPercent', 'dealEndsAt', 'dealCampaign',
+        'subcategory', 'dealPrice', 'onDeal', 'dealPercent', 'dealEndsAt', 'dealCampaign', 'variantCount', 'fromPrice',
     ];
 
     /** Fields the text is searched in, with their weight. */

@@ -68,7 +68,7 @@ final class PaymentFinalizationService
      */
     public function orderDetails(Order $order): array
     {
-        return $this->buildDetails($order, (string) $order->getPaystackReference(), 'success');
+        return $this->buildDetails($order, (string) $order->getPaystackReference(), Payment::STATUS_SUCCESS);
     }
 
     public function finalize(array $txData, string $reference): array
@@ -98,7 +98,7 @@ final class PaymentFinalizationService
         // charges sit in `pending` / `pay_offline` while the customer approves on
         // their phone, and the client polls verify meanwhile — a non-success status
         // must never confirm the order or record a payment.
-        if ('success' !== $status) {
+        if (Payment::STATUS_SUCCESS !== $status) {
             return ['outcome' => 'pending', 'details' => null];
         }
 
@@ -193,7 +193,7 @@ final class PaymentFinalizationService
             return $payment;
         });
 
-        $details = $this->buildDetails($order, $reference, 'success');
+        $details = $this->buildDetails($order, $reference, Payment::STATUS_SUCCESS);
         if (null === $payment) {
             return ['outcome' => 'already_processed', 'details' => $details];
         }
@@ -225,7 +225,7 @@ final class PaymentFinalizationService
         $payment->setTransactionId(self::storeCreditTransactionId($order));
         $payment->setAmount($amount);
         $payment->setCurrencyCode('XOF');
-        $payment->setStatus('success');
+        $payment->setStatus(Payment::STATUS_SUCCESS);
         $payment->setTaxedAmount($amount * 0.18);
         $payment->setPaymentMethod(self::STORE_CREDIT_PROVIDER);
         $payment->setPaymentProvider(self::STORE_CREDIT_PROVIDER);
@@ -258,14 +258,14 @@ final class PaymentFinalizationService
         $amount = ((float) ($txData['amount'] ?? 0)) / 100;
         $fees = ((float) ($txData['fees'] ?? 0)) / 100;
         $currency = $txData['currency'] ?? 'XOF';
-        $status = $txData['status'] ?? 'success';
+        $status = $txData['status'] ?? Payment::STATUS_SUCCESS;
         $channel = $txData['channel'] ?? null;
 
         $payment = new Payment();
         $payment->setTransactionId($reference);
         $payment->setAmount($amount);
         $payment->setCurrencyCode(is_string($currency) ? $currency : 'XOF');
-        $payment->setStatus(is_string($status) ? $status : 'success');
+        $payment->setStatus(is_string($status) ? $status : Payment::STATUS_SUCCESS);
         $payment->setTaxedAmount($amount * 0.18);
         $payment->setPaymentMethod(is_string($channel) ? $channel : 'unknown');
         $payment->setPaymentProvider('paystack');
