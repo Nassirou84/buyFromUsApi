@@ -332,6 +332,14 @@ services:
         arguments:
             $orderConfirmationTemplateId: '%env(ORDER_CONFIRMATION_TEMPLATE_ID)%'
 
+    App\MessageHandler\SendOrderShippedMessageHandler:
+        arguments:
+            $orderShippedTemplateId: '%env(ORDER_SHIPPED_TEMPLATE_ID)%'
+
+    App\MessageHandler\SendOrderDeliveryScheduledMessageHandler:
+        arguments:
+            $orderDeliveryScheduledTemplateId: '%env(ORDER_DELIVERY_SCHEDULED_TEMPLATE_ID)%'
+
     App\MessageHandler\WelcomeMessageHandler:
         arguments:
             $welcomeEmailTemplateId: '%env(WELCOME_EMAIL_TEMPLATE_ID)%'

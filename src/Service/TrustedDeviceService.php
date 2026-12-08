@@ -247,8 +247,8 @@ class TrustedDeviceService
      * A second factor (emailed code) was confirmed on this device. That proves access to the
      * email inbox, which could be hijacked, so it only lets the device sign in: payments stay
      * blocked until a trusted device approves it. If the account has no trusted device that
-     * could ever approve it, the device becomes trusted after the waiting period instead, and
-     * the customer is alerted (DeviceTrustScheduler).
+     * could ever approve it, the emailed code is the only verification available, so the
+     * device is trusted right away instead of waiting.
      *
      * @param array<string, mixed> $fingerprint
      */
@@ -259,11 +259,12 @@ class TrustedDeviceService
         if (null !== $device) {
             if (!$device->isTrusted() && TrustedDeviceStatusEnum::REVOKED !== $device->getStatus()) {
                 $device->markLoginVerified();
-                $this->entityManagerInterface->flush();
 
                 if (!$this->hasTrustedKeyBoundDevice($user)) {
-                    $this->trustScheduler->schedule($device, DeviceTrustScheduler::REASON_EMAIL);
+                    $device->markTrusted();
                 }
+
+                $this->entityManagerInterface->flush();
             }
 
             return $device;
@@ -319,6 +320,18 @@ class TrustedDeviceService
     public function isDeviceKeyRevokedFor(string $keyId, string $email): bool
     {
         return $this->trustedDeviceRepository->isRevokedForEmail($keyId, $email);
+    }
+
+    /**
+     * Whether the device signing in has been banned (revoked) for this account. Checked
+     * before issuing a 2FA prompt or a token: a banned device must be refused outright, not
+     * sent through the "new device" flow, since an emailed code would otherwise let it back in.
+     */
+    public function isBannedDeviceFor(Request $request, string $email): bool
+    {
+        $proof = $this->readProof($request);
+
+        return $proof->valid && null !== $proof->keyId && $this->isDeviceKeyRevokedFor($proof->keyId, $email);
     }
 
     /**

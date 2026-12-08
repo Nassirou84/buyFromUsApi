@@ -18,6 +18,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Throwable;
 
 use function array_key_exists;
+use function count;
 use function is_bool;
 use function is_int;
 use function is_string;
@@ -230,6 +231,24 @@ class DealService
         }
 
         return $rows;
+    }
+
+    /**
+     * Flips isActive to false on every campaign whose endsAt has passed. getStatus() already
+     * reports "ended" from the dates alone and isLiveAt() already excludes it, so this only keeps
+     * the isActive flag and the admin list matching reality; meant to run from cron in the background.
+     */
+    public function deactivateEnded(): int
+    {
+        $ended = $this->campaignRepository->findEndedActive();
+        foreach ($ended as $campaign) {
+            $campaign->setIsActive(false);
+        }
+        if ([] !== $ended) {
+            $this->entityManager->flush();
+        }
+
+        return count($ended);
     }
 
     public static function maxDiscountWithoutLoss(Product $product): int

@@ -97,6 +97,11 @@ class AssignDelivery
     #[Groups(['assignDelivery:read', 'assignDelivery:write', 'order:read'])]
     private ?\DateTime $estimatedArrivalTime = null;
 
+    /** Date the admin scheduled this delivery for, chosen when assigning the order to a driver. */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['assignDelivery:read', 'assignDelivery:write', 'order:read', 'assignDelivery:driver'])]
+    private ?\DateTime $scheduledFor = null;
+
     #[ORM\Column(length: 255, nullable: true)]
     #[Groups(['assignDelivery:read', 'assignDelivery:write', 'order:read', 'assignDelivery:driver'])]
     private ?string $type = null;
@@ -115,6 +120,7 @@ class AssignDelivery
         $this->isCompleted = false;
         $this->isStarted = false;
         $this->estimatedArrivalTime = null;
+        $this->scheduledFor = null;
         $this->type = self::TYPE_DELIVERY;
     }
 
@@ -243,6 +249,18 @@ class AssignDelivery
     public function setEstimatedArrivalTime(?\DateTime $estimatedArrivalTime): static
     {
         $this->estimatedArrivalTime = $estimatedArrivalTime;
+
+        return $this;
+    }
+
+    public function getScheduledFor(): ?\DateTime
+    {
+        return $this->scheduledFor;
+    }
+
+    public function setScheduledFor(?\DateTime $scheduledFor): static
+    {
+        $this->scheduledFor = $scheduledFor;
 
         return $this;
     }

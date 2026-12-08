@@ -36,6 +36,23 @@ class PromoCodeRepository extends ServiceEntityRepository
         ;
     }
 
+    /**
+     * Active codes whose expiresAt has passed: the account for PromoCodeService::deactivateExpired().
+     *
+     * @return list<PromoCode>
+     */
+    public function findExpiredActive(): array
+    {
+        return $this->createQueryBuilder('p')
+            ->andWhere('p.isActive = true')
+            ->andWhere('p.expiresAt IS NOT NULL')
+            ->andWhere('p.expiresAt <= :now')
+            ->setParameter('now', new \DateTime())
+            ->getQuery()
+            ->getResult()
+        ;
+    }
+
     //    /**
     //     * @return PromoCode[] Returns an array of PromoCode objects
     //     */

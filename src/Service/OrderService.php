@@ -15,6 +15,8 @@ use App\Entity\Product;
 use App\Entity\User;
 use App\Enumeration\OrderStatusEnum;
 use App\Message\OrderConfirmationMessage;
+use App\Message\OrderDeliveryScheduledMessage;
+use App\Message\OrderShippedMessage;
 use App\Repository\OrderRepository;
 use App\Repository\UserRepository;
 use App\Service\GcsUploaderService;
@@ -801,10 +803,42 @@ final class OrderService
             $this->entityManager->persist($orderProcessed);
             $this->entityManager->flush();
 
+            $this->sendOrderShippedMessage($order, $orderProcessed);
+
             return $orderProcessed;
         } else {
             throw new \LogicException('order_cannot_be_marked_in_transit');
         }
+    }
+
+    /**
+     * Dispatches the "order shipped" email once the order has left the facility, with just
+     * enough to recognise the order (reference, items): no carrier, tracking number, address
+     * or payment details, the customer tracks it with their order number instead.
+     */
+    private function sendOrderShippedMessage(Order $order, OrderProcessed $orderProcessed): void
+    {
+        $items = [];
+        foreach ($order->getProducts() as $item) {
+            $product = $item->getProduct();
+            $items[] = [
+                'IMAGE' => $this->resolveItemImageUrl($product, $item->getVariant()),
+                'TITLE' => $product?->getTitle(),
+                'VARIANT' => $item->getVariantAndSizeLabel(),
+                'QUANTITY' => $item->getQuantity(),
+            ];
+        }
+
+        $this->messageBusInterface->dispatch(
+            new OrderShippedMessage(
+                $order->getUid(),
+                $order->getEmail(),
+                $order->getFullName(),
+                (string) $orderProcessed->getShippedFromUsaAt()?->format('d-m-Y'),
+                (string) $order->getEstimatedDeliveryAt()?->format('d-m-Y'),
+                $items,
+            )
+        );
     }
 
     /**
@@ -1033,9 +1067,10 @@ final class OrderService
         return ['yesterdayOrders' => $yesterdayOrdersCount, 'priorityOrdersAwaiting' => $priorityOrdersAwaitingCount, 'ordersInTransit' => $ordersInTransitCount, 'ordersAwaitingDelivery' => $ordersAwaitingDeliveryCount, 'lifetimeOrders' => $lifetimeOrders, 'dayBeforeYesterdayOrders' => $dayBeforeYesterdayOrdersCount, 'lifetimeDeliveredOrders' => $lifetimeDeliveredOrders, 'yesterdayDeliveredOrders' => $yesterdayDeliveredOrders, 'newPlacedOrders' => $newPlacedOrdersCount];
     }
 
-    public function batchAssignDelivery(array $orders, User $deliveryPerson): int
+    public function batchAssignDelivery(array $orders, User $deliveryPerson, \DateTime $scheduledDeliveryAt): int
     {
         $processed = 0;
+        $assigned = [];
         foreach ($orders as $orderData) {
             $order = $this->orderRepository->findOneBy(['uid' => $orderData['uid']]);
             if ($order && $order->getStatus() === OrderStatusEnum::OUT_FOR_DELIVERY->value) {
@@ -1046,13 +1081,49 @@ final class OrderService
                 $orderAssign->setIsStarted(false);
                 $orderAssign->setIsCompleted(false);
                 $orderAssign->setDeliveryPin((string) $pin);
+                $orderAssign->setScheduledFor($scheduledDeliveryAt);
 
                 $this->entityManager->persist($orderAssign);
                 $this->entityManager->persist($order);
+                $assigned[] = ['order' => $order, 'pin' => (string) $pin];
                 $processed++;
             }
         }
         $this->entityManager->flush();
+
+        foreach ($assigned as $entry) {
+            $this->sendOrderDeliveryScheduledMessage($entry['order'], $entry['pin'], $scheduledDeliveryAt);
+        }
+
         return $processed;
+    }
+
+    /**
+     * Dispatches the "delivery scheduled" email once an order is handed to a driver, with the
+     * scheduled date and the delivery pin the driver will ask for before handing the order over.
+     */
+    private function sendOrderDeliveryScheduledMessage(Order $order, string $pin, \DateTime $scheduledDeliveryAt): void
+    {
+        $items = [];
+        foreach ($order->getProducts() as $item) {
+            $product = $item->getProduct();
+            $items[] = [
+                'IMAGE' => $this->resolveItemImageUrl($product, $item->getVariant()),
+                'TITLE' => $product?->getTitle(),
+                'VARIANT' => $item->getVariantAndSizeLabel(),
+                'QUANTITY' => $item->getQuantity(),
+            ];
+        }
+
+        $this->messageBusInterface->dispatch(
+            new OrderDeliveryScheduledMessage(
+                $order->getUid(),
+                $order->getEmail(),
+                $order->getFullName(),
+                $scheduledDeliveryAt->format('d-m-Y'),
+                $pin,
+                $items,
+            )
+        );
     }
 }

@@ -54,6 +54,21 @@ class DealCampaignRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    /**
+     * Active campaigns whose endsAt has passed: the account for DealService::deactivateEnded().
+     *
+     * @return list<DealCampaign>
+     */
+    public function findEndedActive(): array
+    {
+        return $this->createQueryBuilder('c')
+            ->andWhere('c.isActive = true')
+            ->andWhere('c.endsAt <= :now')
+            ->setParameter('now', new DateTimeImmutable())
+            ->getQuery()
+            ->getResult();
+    }
+
     public function isSlugTaken(string $slug, ?int $exceptId = null): bool
     {
         $qb = $this->createQueryBuilder('c')->select('COUNT(c.id)')->andWhere('c.slug = :slug')->setParameter('slug', $slug);

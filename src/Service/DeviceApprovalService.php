@@ -375,16 +375,15 @@ class DeviceApprovalService
         }
 
         $this->authCodeService->removeAuthCode((int) $user->getId());
-
-        // An emailed code does not make a device trusted on the spot (the inbox could be
-        // hijacked): it starts the waiting period, and the customer is alerted.
         $device->markLoginVerified();
-        $this->trustScheduler->schedule($device, DeviceTrustScheduler::REASON_EMAIL);
+
+        // The emailed code is confirmed: trust the device right away, no waiting period.
+        $device->markTrusted();
+        $this->entityManager->flush();
 
         return ['status' => 200, 'body' => [
             'success' => true,
-            'message' => 'device_trust_scheduled',
-            'trustScheduledAt' => $device->getTrustScheduledAt()?->format(DATE_ATOM),
+            'message' => 'device_trusted',
             'device' => $this->deviceSummary($device),
         ]];
     }

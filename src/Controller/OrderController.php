@@ -9,6 +9,7 @@ use App\Repository\ProductReturnRepository;
 use App\Repository\UserRepository;
 use App\Service\OrderService;
 use App\Service\ProductReturnService;
+use DateTime;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -376,6 +377,14 @@ final class OrderController extends AbstractController
         if (!$requestData['orders']) {
             return new JsonResponse(['error' => 'no_orders_provided'], JsonResponse::HTTP_BAD_REQUEST);
         }
+        $deliveryDate = $requestData['delivery_date'] ?? null;
+        if (!is_string($deliveryDate) || '' === trim($deliveryDate)) {
+            return new JsonResponse(['error' => 'delivery_date_is_required'], JsonResponse::HTTP_BAD_REQUEST);
+        }
+        $scheduledDeliveryAt = DateTime::createFromFormat('Y-m-d', $deliveryDate);
+        if (!$scheduledDeliveryAt) {
+            return new JsonResponse(['error' => 'invalid_delivery_date'], JsonResponse::HTTP_BAD_REQUEST);
+        }
         $driver = $userRepository->find($driverId);
         if (!$driver) {
             return new JsonResponse(['error' => 'driver_not_found'], JsonResponse::HTTP_NOT_FOUND);
@@ -383,7 +392,7 @@ final class OrderController extends AbstractController
         if (!array_intersect([User::ROLE_DRIVER], $driver->getRoles())) {
             return new JsonResponse(['error' => 'user_is_not_driver'], JsonResponse::HTTP_BAD_REQUEST);
         }
-        $processed = $orderService->batchAssignDelivery($requestData['orders'], $driver);
+        $processed = $orderService->batchAssignDelivery($requestData['orders'], $driver, $scheduledDeliveryAt);
 
         return new JsonResponse(['message' => 'batch_delivery_assigned', 'processed' => $processed]);
     }

@@ -78,7 +78,7 @@ class SendTwoFactorCodeMessageHandler extends MessageHandlerParentClass
                 'social_twitter' => $this->socialTwitter ?? '',
                 'social_tiktok' => $this->socialTikTok ?? ''
             ],
-            'subject' => 'Votre code de vérification à deux facteurs',
+            'subject' => $message->authCode . ' est votre code de vérification à deux facteurs',
         ];
 
         return $this->brevoMailer->sendEmail($emailData);
