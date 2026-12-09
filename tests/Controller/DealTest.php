@@ -49,9 +49,12 @@ final class DealTest extends WebTestCase
             $em->persist($user);
             $users[$name] = $user;
         }
-        foreach (['Casque' => 100.0, 'Souris' => 20.0, 'Clavier' => 40.0] as $title => $usdPrice) {
+        // [usdPrice (cost), fullPrice (retail, USD)]: fullPrice carries a margin over cost (15%/17%/17%, the
+        // historical tiers) so a 10% deal discount stays comfortably above cost; testDiscountRules exercises
+        // Casque's 15% margin specifically ('1 - 1/1.15').
+        foreach (['Casque' => [100.0, 115.0], 'Souris' => [20.0, 23.4], 'Clavier' => [40.0, 46.8]] as $title => [$usdPrice, $fullPrice]) {
             $product = (new Product())->setUid('P-' . $title)->setTitle($title)->setSeller('amazon')->setBrand('Brand')
-                ->setUsdPrice($usdPrice)->setFullPrice($usdPrice)->setIsAvailable(true)->setProductCondition('new')
+                ->setUsdPrice($usdPrice)->setFullPrice($fullPrice)->setIsAvailable(true)->setProductCondition('new')
                 ->setCategory($category)->setSlug(strtolower($title));
             $em->persist($product);
             $products[$title] = $product;
@@ -151,7 +154,8 @@ final class DealTest extends WebTestCase
     public function testDiscountRules(): void
     {
         $id = $this->createCampaign();
-        $max = PriceCalculator::maxDiscountWithoutLoss(100.0);
+        $casque = $this->product('Casque');
+        $max = PriceCalculator::maxDiscountWithoutLoss((float) $casque->getUsdPrice(), (float) $casque->getActualPrice());
         self::assertSame(13, $max, '15% margin: 1 - 1/1.15');
 
         self::assertSame('invalid_discount_percent', $this->addProduct($id, 'Casque', ['discountPercent' => 0])[1]['error']);
@@ -202,7 +206,7 @@ final class DealTest extends WebTestCase
 
         $mouse = $this->product('Souris');
         $normal = $mouse->getActualPrice();
-        self::assertSame($normal, PriceCalculator::calculate(20.0), 'actualPrice stays the normal price');
+        self::assertSame($normal, PriceCalculator::calculate($mouse->getFullPrice()), 'actualPrice stays the normal price');
         self::assertSame(round($normal * 0.9), $mouse->getDealPrice());
         self::assertSame(['percent' => 10, 'remaining' => 2, 'slug' => 'black-friday'], [
             'percent' => $mouse->getDeal()['percent'], 'remaining' => $mouse->getDeal()['remaining'], 'slug' => $mouse->getDeal()['campaign']['slug'],

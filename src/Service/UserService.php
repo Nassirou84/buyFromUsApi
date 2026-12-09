@@ -204,6 +204,7 @@ class UserService
                 $admin->getEmail(),
                 $admin->getFullName(),
                 $token,
+                intdiv(self::RESET_TOKEN_TTL, 60),
             ),
         );
     }

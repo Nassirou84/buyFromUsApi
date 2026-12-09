@@ -7,6 +7,7 @@ use App\Enumeration\OrderStatusEnum;
 use App\Repository\OrderRepository;
 use App\Repository\ProductReturnRepository;
 use App\Repository\UserRepository;
+use App\Service\OrderCancellationService;
 use App\Service\OrderService;
 use App\Service\ProductReturnService;
 use DateTime;
@@ -87,14 +88,19 @@ final class OrderController extends AbstractController
         }
     }
 
-    #[Route('orders/{uid}/cancel', name: 'app_order_cancel', methods: ['POST'])]
-    public function cancelOrder(
+    /**
+     * What a cancellation would give back, for the manager's cancel dialog =>
+     * {"gatewayAmount", "creditAmount", "totalAmount", "currency", "resolutions": ["refund", "credit"], "resolutionRequired"}
+     * (see OrderCancellationService::options()).
+     */
+    #[Route('orders/{uid}/cancellation-options', name: 'app_order_cancellation_options', methods: ['GET'])]
+    public function cancellationOptions(
         string $uid,
         OrderRepository $orderRepository,
-        OrderService $orderService
+        OrderCancellationService $orderCancellationService
     ): JsonResponse {
         $user = $this->getUser();
-        if (!$user) {
+        if (!$user instanceof User) {
             return new JsonResponse(['error' => 'user_not_authenticated'], 401);
         }
         if (count(array_intersect([User::ROLE_SUPER_ADMIN, User::ROLE_OPERATOR], $user->getRoles())) === 0) {
@@ -106,9 +112,45 @@ final class OrderController extends AbstractController
             return new JsonResponse(['error' => 'order_not_found'], JsonResponse::HTTP_NOT_FOUND);
         }
 
+        return new JsonResponse($orderCancellationService->options($order));
+    }
+
+    /**
+     * Admin cancellation. When the customer paid anything, the JSON body must say how they get it
+     * back: {"resolution": "refund"} (the Paystack part to their payment method, any other part as
+     * store credit) or {"resolution": "credit"} (everything as store credit). Which ones are
+     * possible: GET orders/{uid}/cancellation-options. 200 {"message", "resolution",
+     * "customerNotified"}: false when the cancellation email failed (the order is cancelled
+     * all the same). 400 {"error"} otherwise, e.g.
+     * cancellation_resolution_required, refund_unavailable, order_cannot_be_cancelled.
+     */
+    #[Route('orders/{uid}/cancel', name: 'app_order_cancel', methods: ['POST'])]
+    public function cancelOrder(
+        string $uid,
+        Request $request,
+        OrderRepository $orderRepository,
+        OrderCancellationService $orderCancellationService
+    ): JsonResponse {
+        $user = $this->getUser();
+        if (!$user instanceof User) {
+            return new JsonResponse(['error' => 'user_not_authenticated'], 401);
+        }
+        if (count(array_intersect([User::ROLE_SUPER_ADMIN, User::ROLE_OPERATOR], $user->getRoles())) === 0) {
+            return new JsonResponse(['error' => 'access_denied'], JsonResponse::HTTP_FORBIDDEN);
+        }
+
+        $order = $orderRepository->findOneBy(['uid' => $uid]);
+        if (!$order) {
+            return new JsonResponse(['error' => 'order_not_found'], JsonResponse::HTTP_NOT_FOUND);
+        }
+
+        $payload = json_decode($request->getContent(), true);
+        $resolution = is_array($payload) ? ($payload['resolution'] ?? null) : null;
+        $resolution = is_string($resolution) ? $resolution : null;
+
         try {
-            $orderService->cancelOrder($order);
-            return new JsonResponse(['message' => 'order_cancelled']);
+            $customerNotified = $orderCancellationService->cancelOrderAsAdmin($order, $user, $resolution);
+            return new JsonResponse(['message' => 'order_cancelled', 'resolution' => $resolution, 'customerNotified' => $customerNotified]);
         } catch (\Throwable $e) {
             return new JsonResponse(['error' => $e->getMessage()], JsonResponse::HTTP_BAD_REQUEST);
         }

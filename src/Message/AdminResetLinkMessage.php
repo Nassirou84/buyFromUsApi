@@ -10,6 +10,7 @@ final class AdminResetLinkMessage
         public string $email,
         public string $fullName,
         public string $resetToken,
+        public int $expiryMinutes,
     ) {
     }
 }

@@ -30,7 +30,7 @@ class BrevoEmailService
         Environment $twig,
         SecretManagerService $secretManager,
         string $fromEmail,
-        string $fromName = 'No Reply',
+        string $fromName = 'Flot Boutique',
         ?LoggerInterface $logger = null,
     ) {
         $apiKey = $secretManager->getSecret('brevo_api_key');
@@ -68,6 +68,40 @@ class BrevoEmailService
             'template' => $templatePath,
             'message_id' => $response->toArray()['messageId'] ?? null,
         ]);
+    }
+
+    /**
+     * Same rendering as sendLocalTemplateEmail(), but returns a success/error array instead
+     * of throwing, for callers (like EmailQueueService) that track delivery outcome.
+     *
+     * @return array{success: bool, messageId?: ?string, error?: string}
+     */
+    public function sendLocalTemplateEmailWithResult(
+        string $to,
+        string $subject,
+        string $templatePath,
+        array $templateData = [],
+    ): array {
+        try {
+            $response = $this->client->request('POST', self::BASE_URL . '/smtp/email', [
+                'json' => [
+                    'sender' => ['email' => $this->sender->getAddress(), 'name' => $this->sender->getName()],
+                    'to' => $this->formatRecipients($to),
+                    'subject' => $subject,
+                    'htmlContent' => $this->twig->render($templatePath, $templateData),
+                ],
+            ]);
+
+            return [
+                'success' => true,
+                'messageId' => $response->toArray()['messageId'] ?? null,
+            ];
+        } catch (Exception $e) {
+            return [
+                'success' => false,
+                'error' => $e->getMessage(),
+            ];
+        }
     }
 
     public function sendTextEmail(string $to, string $subject, string $content): void

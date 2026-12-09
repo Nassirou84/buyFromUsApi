@@ -8,7 +8,6 @@ use ApiPlatform\Doctrine\Orm\Filter\FilterInterface;
 use ApiPlatform\Doctrine\Orm\Util\QueryNameGeneratorInterface;
 use ApiPlatform\Metadata\Operation;
 use App\Service\CurrencyProvider;
-use App\Service\PriceCalculator;
 use Doctrine\ORM\QueryBuilder;
 
 use function is_float;
@@ -17,8 +16,9 @@ use function is_string;
 use function sprintf;
 
 /**
- * Filters on the price shown to customers (Product::getActualPrice(), in the storefront currency),
- * not on the USD source price: minPrice / maxPrice are inclusive and expressed in that currency.
+ * Filters on the price shown to customers (Product::getActualPrice(): fullPrice converted at the live rate,
+ * in the storefront currency), not on the USD source cost: minPrice / maxPrice are inclusive and expressed in
+ * that currency.
  */
 final class ProductPriceRangeFilter implements FilterInterface
 {
@@ -39,8 +39,7 @@ final class ProductPriceRangeFilter implements FilterInterface
         }
 
         $alias = $queryBuilder->getRootAliases()[0];
-        $factor = (1 + $this->currencyProvider->getTaxRate()) * $this->currencyProvider->getRate();
-        $price = sprintf('(%s.usdPrice * %s * %s)', $alias, $this->marginMultiplierDql($alias), $this->literal($factor));
+        $price = sprintf('(%s.fullPrice * %s)', $alias, $this->literal($this->currencyProvider->getRate()));
 
         // Bounds are inlined as numeric literals: DBAL binds floats as strings, which SQLite compares as text.
         // The displayed price is rounded to a whole unit, so a price of 999.6 is shown (and filtered) as 1000.
@@ -82,19 +81,6 @@ final class ProductPriceRangeFilter implements FilterInterface
         }
 
         return (float) $value;
-    }
-
-    /**
-     * DQL mirror of PriceCalculator::marginFor() + 1: the markup tier depends on the USD price.
-     */
-    private function marginMultiplierDql(string $alias): string
-    {
-        $cases = '';
-        foreach (PriceCalculator::MARGIN_TIERS as [$upperBound, $margin]) {
-            $cases .= sprintf(' WHEN %s.usdPrice < %s THEN %s', $alias, $this->literal($upperBound), $this->literal(1 + $margin));
-        }
-
-        return sprintf('(CASE%s ELSE %s END)', $cases, $this->literal(1 + PriceCalculator::TOP_TIER_MARGIN));
     }
 
     private function literal(float $number): string

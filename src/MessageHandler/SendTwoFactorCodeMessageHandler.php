@@ -30,7 +30,6 @@ class SendTwoFactorCodeMessageHandler extends MessageHandlerParentClass
         string $contactUs,
         string $aboutUs,
         string $cokiePolicy,
-        private string $twoFactorCodeTemplate,
     ) {
         parent::__construct(
             $brevoMailer,
@@ -56,31 +55,31 @@ class SendTwoFactorCodeMessageHandler extends MessageHandlerParentClass
 
     public function __invoke(TwoFactorCodeMessage $message)
     {
-        $emailData = [
-            'templateId' => (int) $this->twoFactorCodeTemplate,
-            'to' => [$message->email => $message->fullName],
-            'params' => [
-                'CODE' => $message->authCode,
-                'FIRST_NAME' => $message->fullName,
-                'EMAIL' => $message->email,
-                'ACTION_TYPE' => 'Requête de connexion',
-                'TIMESTAMP' => (new \DateTime())->format('d-m-Y H:i:s'),
-                'DEVICE_INFO' => $message->deviceInfo ?? 'Inconnu',
-                'SUPPORT_EMAIL' => $this->supportEmail,
-                'STORE_NAME' => $this->websiteName,
-                'EXPIRY_MINUTES' => $message->expiryMinutes,
-                'STORE_TAGLINE' => $this->websiteTagline,
-                'COMPANY_ADDRESS' => $this->companyAddress,
-                'SECURITY_URL' => $this->frontendURL . '/faqs/?topic=security',
-                'CHANGE_PASSWORD_URL' => $this->frontendURL . '/user/security',
-                'social_instagram' => $this->socialInstagram ?? '',
-                'social_facebook' => $this->socialFacebook ?? '',
-                'social_twitter' => $this->socialTwitter ?? '',
-                'social_tiktok' => $this->socialTikTok ?? ''
-            ],
-            'subject' => $message->authCode . ' est votre code de vérification à deux facteurs',
+        $params = [
+            'CODE' => $message->authCode,
+            'FIRST_NAME' => $message->fullName,
+            'EMAIL' => $message->email,
+            'ACTION_TYPE' => 'Requête de connexion',
+            'TIMESTAMP' => (new \DateTime())->format('d-m-Y H:i:s'),
+            'DEVICE_INFO' => $message->deviceInfo ?? 'Inconnu',
+            'SUPPORT_EMAIL' => $this->supportEmail,
+            'STORE_NAME' => $this->websiteName,
+            'EXPIRY_MINUTES' => $message->expiryMinutes,
+            'STORE_TAGLINE' => $this->websiteTagline,
+            'COMPANY_ADDRESS' => $this->companyAddress,
+            'SECURITY_URL' => $this->frontendURL . '/faqs/?topic=security',
+            'CHANGE_PASSWORD_URL' => $this->frontendURL . '/user/security',
+            'social_instagram' => $this->socialInstagram ?? '',
+            'social_facebook' => $this->socialFacebook ?? '',
+            'social_twitter' => $this->socialTwitter ?? '',
+            'social_tiktok' => $this->socialTikTok ?? '',
         ];
 
-        return $this->brevoMailer->sendEmail($emailData);
+        $this->brevoMailer->sendLocalTemplateEmail(
+            $message->email,
+            $message->authCode . ' est votre code de vérification à deux facteurs',
+            'email/2fa_code.html.twig',
+            ['params' => $params],
+        );
     }
 }

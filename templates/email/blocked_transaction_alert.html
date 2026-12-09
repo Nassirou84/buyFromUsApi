@@ -1,0 +1,146 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="fr">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="x-apple-disable-message-reformatting" />
+  <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
+  <title>Paiement bloqué</title>
+  <!--[if mso]>
+  <style type="text/css">
+    body, table, td, p, a { font-family: Arial, Helvetica, sans-serif !important; }
+  </style>
+  <![endif]-->
+  <style type="text/css">
+    body {
+      margin: 0 !important;
+      padding: 0 !important;
+      -webkit-text-size-adjust: 100% !important;
+      background-color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+    table {
+      border-spacing: 0 !important;
+      border-collapse: collapse !important;
+      mso-table-lspace: 0pt !important;
+      mso-table-rspace: 0pt !important;
+    }
+    img {
+      border: 0;
+      outline: none;
+      text-decoration: none;
+      display: block;
+    }
+    a { text-decoration: none; color: #2563eb; }
+    @media only screen and (max-width: 480px) {
+      .email-container { width: 100% !important; max-width: 100% !important; border-radius: 0 !important; }
+      .mobile-padding { padding-left: 20px !important; padding-right: 20px !important; }
+      .btn-stack { display: block !important; width: 100% !important; margin-bottom: 10px !important; }
+    }
+  </style>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; color: #0f172a;">
+
+  <div style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden; mso-hide: all;">
+    Une tentative de paiement a été bloquée depuis un appareil non approuvé.
+  </div>
+
+  <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9;">
+    <tr>
+      <td align="center" style="padding: 24px 12px;">
+
+        <!--[if (gte mso 9)|(IE)]>
+        <table role="presentation" width="480" align="center" border="0" cellpadding="0" cellspacing="0">
+        <tr>
+        <td>
+        <![endif]-->
+        <table role="presentation" class="email-container" width="100%" border="0" cellpadding="0" cellspacing="0" style="max-width: 480px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+
+          <!-- HEADER -->
+          <tr>
+            <td class="mobile-padding" style="padding: 22px 28px; border-bottom: 1px solid #f1f5f9;">
+              <img src="https://storage.googleapis.com/flotboutique/images/logo/icon-blue-1024px.png" alt="{{ params.STORE_NAME }}" width="30" height="30" style="display: block; width: 30px; height: 30px; border: 0;" />
+            </td>
+          </tr>
+
+          <!-- BODY -->
+          <tr>
+            <td class="mobile-padding" style="padding: 28px; text-align: center;">
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin: 0 auto 16px auto;">
+                <tr>
+                  <td style="background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 9999px; padding: 4px 12px; font-size: 11px; font-weight: 700; color: #92400e; text-transform: uppercase; letter-spacing: 0.04em;">
+                    Paiement bloqué
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 20px; color: #334155;">
+                Bonjour {{ params.FIRST_NAME }}, une tentative de paiement a été bloquée car elle provenait d'un appareil que nous ne reconnaissons pas encore.
+              </p>
+
+              <!-- ATTEMPT INFO BOX -->
+              <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin: 0 0 20px 0;">
+                <tr>
+                  <td style="padding: 16px 20px; text-align: left;">
+                    <p style="margin: 0 0 8px 0; font-size: 13px; color: #334155;">
+                      Montant&nbsp;: <strong style="color: #0f172a;">{{ params.AMOUNT }} {{ params.CURRENCY }}</strong>
+                    </p>
+                    <p style="margin: 0 0 8px 0; font-size: 13px; color: #334155;">
+                      Appareil&nbsp;: <strong style="color: #0f172a;">{{ params.DEVICE_NAME }}</strong>
+                    </p>
+                    <p style="margin: 0; font-size: 13px; color: #334155;">
+                      Date&nbsp;: <strong style="color: #0f172a;">{{ params.TIMESTAMP }}</strong>
+                    </p>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 0 0 20px 0; font-size: 13px; color: #64748b;">
+                Si c'était vous, approuvez cet appareil depuis un de vos appareils de confiance pour terminer votre achat. Si ce n'était pas vous, refusez-le.
+              </p>
+
+              <!-- CTA BUTTONS -->
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center" style="margin: 0 auto 16px auto;">
+                <tr>
+                  <td class="btn-stack" align="center" style="background-color: #2563eb; border-radius: 8px; padding: 0 6px;">
+                    <a href="{{ params.APPROVE_URL }}" target="_blank" style="display: inline-block; padding: 12px 20px; font-size: 13px; font-weight: 600; color: #ffffff;">
+                      C'était moi, approuver
+                    </a>
+                  </td>
+                  <td class="btn-stack" align="center" style="background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 6px;">
+                    <a href="{{ params.DENY_URL }}" target="_blank" style="display: inline-block; padding: 12px 20px; font-size: 13px; font-weight: 600; color: #334155;">
+                      Ce n'était pas moi, refuser
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 0; font-size: 12px; line-height: 18px; color: #475569;">
+                Besoin d'aide ? Contactez
+                <a href="mailto:{{ params.SUPPORT_EMAIL }}" style="font-weight: 600;">{{ params.SUPPORT_EMAIL }}</a>.
+              </p>
+            </td>
+          </tr>
+
+          <!-- FOOTER -->
+          <tr>
+            <td class="mobile-padding" style="padding: 18px 28px; background-color: #0f172a; text-align: center;">
+              <div style="color: #64748b; font-size: 11px; line-height: 16px;">
+                &copy; {{ "now"|date("Y") }} {{ params.STORE_NAME }}. Cet e-mail transactionnel concerne la sécurité de votre compte.
+              </div>
+            </td>
+          </tr>
+
+        </table>
+        <!--[if (gte mso 9)|(IE)]>
+        </td>
+        </tr>
+        </table>
+        <![endif]-->
+
+      </td>
+    </tr>
+  </table>
+
+</body>
+</html>

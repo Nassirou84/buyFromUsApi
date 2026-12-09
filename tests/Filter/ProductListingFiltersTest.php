@@ -25,7 +25,7 @@ final class ProductListingFiltersTest extends WebTestCase
     {
         $this->client = static::createClient();
         $this->em = static::getContainer()->get(EntityManagerInterface::class);
-        // Expected prices must use the same rate/tax as the filter, not PriceCalculator's fallback defaults.
+        // Expected prices must use the same live rate as the filter, not PriceCalculator's fallback default.
         PriceCalculator::useCurrencyProvider(static::getContainer()->get(CurrencyProvider::class));
         $tool = new SchemaTool($this->em);
         $tool->dropDatabase();
@@ -70,9 +70,8 @@ final class ProductListingFiltersTest extends WebTestCase
         return $product;
     }
 
-    public function testPriceRangeMatchesTheDisplayedPriceAcrossMarkupTiers(): void
+    public function testPriceRangeMatchesTheDisplayedPrice(): void
     {
-        // 49.99 and 50 sit on both sides of a markup tier boundary, so the displayed price is not monotonic in USD.
         $usdPrices = ['cheap' => 10.0, 'edge-below' => 49.99, 'edge-at' => 50.0, 'mid' => 120.0, 'high' => 400.0, 'top' => 900.0];
         foreach ($usdPrices as $slug => $usd) {
             $this->addProduct($slug, $usd);

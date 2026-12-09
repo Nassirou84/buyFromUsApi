@@ -17,11 +17,8 @@ parameters:
     taxe_rate: '%env(resolve:TAXE_RATE)%'
     gcp_key_file_path: '%env(resolve:GCP_KEY_FILE_PATH)%'
     gcs_bucket_name: '%env(resolve:GCS_BUCKET_NAME)%'
-    tfa_code_template_id: '%env(resolve:TFA_CODE_TEMPLATE_ID)%'
-    order_confirmation_template_id: '%env(resolve:ORDER_CONFIRMATION_TEMPLATE_ID)%'
     website_name: '%env(resolve:WEBSITE_NAME)%'
     website_tagline: '%env(resolve:WEBSITE_TAGLINE)%'
-    welcome_email_template_id: '%env(resolve:WELCOME_EMAIL_TEMPLATE_ID)%'
     elasticsearch_default_index: 'products'
     # Search: in these categories (titles, case and accents ignored) the product condition is an essential filter.
     search_condition_categories: ['Electronique', 'Ordinateur']
@@ -150,6 +147,10 @@ services:
         arguments:
             $driverInterfaceUrl: '%env(DRIVER_INTERFACE_URL)%'
 
+    App\MessageHandler\SendDriverDeliveryScheduledMessageHandler:
+        arguments:
+            $driverInterfaceUrl: '%env(DRIVER_INTERFACE_URL)%'
+
     App\Entity\Product:
         arguments:
             $currency: '%env(TARGET_CURRENCY)%'
@@ -169,7 +170,8 @@ services:
         arguments:
             $twig: '@twig'
             $fromEmail: '%env(MAILER_FROM)%'
-            $fromName: '%env(MAILER_FROM_NAME)%'
+            # Sender display name for every outgoing email, regardless of what MAILER_FROM_NAME holds.
+            $fromName: 'Flot Boutique'
         tags: ['monolog.logger']
 
     App\Service\OrderService:
@@ -208,12 +210,6 @@ services:
         public: true
         arguments:
             $waitHours: '%env(int:DEVICE_TRUST_WAIT_HOURS)%'
-
-    # Security alert email with the "This wasn't me" link (DeviceAlertMessage, async_default).
-    # The send is commented out in the handler until the Brevo template exists.
-    App\MessageHandler\DeviceAlertMessageHandler:
-        arguments:
-            $deviceAlertTemplate: '%env(DEVICE_ALERT_TEMPLATE_ID)%'
 
     App\Service\DeviceApprovalService:
         public: true
@@ -310,14 +306,9 @@ services:
             - { name: api_platform.filter }
     ###< Filters 
 
-    App\MessageHandler\SendTwoFactorCodeMessageHandler:
-        arguments:
-            $twoFactorCodeTemplate: '%env(TFA_CODE_TEMPLATE_ID)%'
-
     App\MessageHandler\SendResetEmailMessageHandler:
         arguments:
             $resetPasswordPagePath: '%env(PASSWORD_RESET_URL)%'
-            $passwordResetTemplateId: '%env(PASSWORD_RESET_TEMPLATE_ID)%'
 
     App\MessageHandler\NewAdminCreatedMessageHandler:
         arguments:
@@ -327,22 +318,6 @@ services:
         arguments:
             $adminFrontendURL: '%env(ADMIN_FRONTEND_URL)%'
             $resetPasswordPagePath: '%env(PASSWORD_RESET_URL)%'
-
-    App\MessageHandler\SendOrderConfirmationMessageHandler:
-        arguments:
-            $orderConfirmationTemplateId: '%env(ORDER_CONFIRMATION_TEMPLATE_ID)%'
-
-    App\MessageHandler\SendOrderShippedMessageHandler:
-        arguments:
-            $orderShippedTemplateId: '%env(ORDER_SHIPPED_TEMPLATE_ID)%'
-
-    App\MessageHandler\SendOrderDeliveryScheduledMessageHandler:
-        arguments:
-            $orderDeliveryScheduledTemplateId: '%env(ORDER_DELIVERY_SCHEDULED_TEMPLATE_ID)%'
-
-    App\MessageHandler\WelcomeMessageHandler:
-        arguments:
-            $welcomeEmailTemplateId: '%env(WELCOME_EMAIL_TEMPLATE_ID)%'
 
     App\MessageHandler\NewProductAddedMessageHandler:
         arguments:
@@ -354,20 +329,13 @@ services:
     
     App\MessageHandler\NewShoppingRequestHandler:
         arguments:
-            $newShoppingRequestTemplate: '%env(SHOPPING_REQUEST_CONFIRMATION_TEMPLATE_ID)%'
             $statusPath: '%env(SHOPPING_REQUEST_STATUS_PATH)%'
-
-    App\MessageHandler\NewReturnRequestMessageHandler:
-        arguments:
-            $newReturnRequestTemplate: '%env(RETURN_REQUEST_CONFIRMATION_TEMPLATE_ID)%'
 
     App\Service\EmailQueueService:
         arguments:
             $frontendURL: '%env(FRONTEND_URL)%'
             $websiteName: '%env(WEBSITE_NAME)%'
-            $passwordResetTemplateId: '%env(PASSWORD_RESET_TEMPLATE_ID)%'
-            $emailConfirmationTemplateId: '%env(EMAIL_CONFIRMATION_TEMPLATE_ID)%'
-            $passwordChangedTemplateId: '%env(PASSWORD_CHANGED_TEMPLATE_ID)%'
+            $supportEmail: '%env(SUPPORT_EMAIL)%'
 
     App\Service\RabbitMqMessengerService:
         arguments:
@@ -411,6 +379,14 @@ services:
     App\Service\ProductSearchService:
         arguments:
             $conditionCategories: '%search_condition_categories%'
+
+    # Raw Redis connection (phpredis), for ProductViewService's atomic counters. The cache
+    # pools above go through Symfony's PSR-6 Redis adapter instead; this one is for commands
+    # (INCR, SADD, GETDEL) that abstraction does not expose.
+    Redis:
+        class: Redis
+        factory: ['Symfony\Component\Cache\Adapter\RedisAdapter', 'createConnection']
+        arguments: ['%env(REDIS_URL)%']
 
 when@test:
     services:

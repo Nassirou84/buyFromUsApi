@@ -31,7 +31,6 @@ class SendResetEmailMessageHandler extends MessageHandlerParentClass
         string $contactUs,
         string $aboutUs,
         string $cokiePolicy,
-        private string $passwordResetTemplateId,
         private string $resetPasswordPagePath,
     ) {
         parent::__construct(
@@ -58,27 +57,27 @@ class SendResetEmailMessageHandler extends MessageHandlerParentClass
 
     public function __invoke(ResetEmailMessage $message)
     {
-        $emailData = [
-            'templateId' => (int) $this->passwordResetTemplateId,
-            'to' => [$message->email => $message->fullName],
-            'params' => [
-                'EXPIRY_MINUTES' => $message->expiryMinutes,
-                'EMAIL' => $message->email,
-                'RESET_URL' => $this->frontendURL . $this->resetPasswordPagePath . $message->resetToken,
-                'FIRST_NAME' => $message->fullName,
-                'STORE_NAME' => $this->websiteName,
-                'STORE_TAGLINE' => $this->websiteTagline,
-                'COMPANY_ADDRESS' => $this->companyAddress,
-                'SUPPORT_EMAIL' => $this->supportEmail,
-                'BRAND_NAME' => $this->websiteName,
-                'social_instagram' => $this->socialInstagram ?? '',
-                'social_facebook' => $this->socialFacebook ?? '',
-                'social_twitter' => $this->socialTwitter ?? '',
-                'social_tiktok' => $this->socialTikTok ?? ''
-            ],
-            'subject' => 'Réinitialisation de votre mot de passe',
+        $params = [
+            'EXPIRY_MINUTES' => $message->expiryMinutes,
+            'EMAIL' => $message->email,
+            'RESET_URL' => $this->frontendURL . $this->resetPasswordPagePath . $message->resetToken,
+            'FIRST_NAME' => $message->fullName,
+            'STORE_NAME' => $this->websiteName,
+            'STORE_TAGLINE' => $this->websiteTagline,
+            'COMPANY_ADDRESS' => $this->companyAddress,
+            'SUPPORT_EMAIL' => $this->supportEmail,
+            'BRAND_NAME' => $this->websiteName,
+            'social_instagram' => $this->socialInstagram ?? '',
+            'social_facebook' => $this->socialFacebook ?? '',
+            'social_twitter' => $this->socialTwitter ?? '',
+            'social_tiktok' => $this->socialTikTok ?? '',
         ];
 
-        return $this->brevoMailer->sendEmail($emailData);
+        $this->brevoMailer->sendLocalTemplateEmail(
+            $message->email,
+            'Réinitialisation de votre mot de passe',
+            'email/reset_token_email.html.twig',
+            ['params' => $params],
+        );
     }
 }

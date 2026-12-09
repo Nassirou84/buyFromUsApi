@@ -30,7 +30,6 @@ final class NewReturnRequestMessageHandler extends MessageHandlerParentClass
     string $contactUs,
     string $aboutUs,
     string $cokiePolicy,
-    private string $newReturnRequestTemplate
   ) {
     parent::__construct(
       $brevoMailer,
@@ -68,40 +67,35 @@ final class NewReturnRequestMessageHandler extends MessageHandlerParentClass
       $message->items
     );
 
-    $emailData = [
-      'templateId' => (int) $this->newReturnRequestTemplate,
-      'to' => [$message->email => $message->fullName],
-      'params' => [
-        'FULL_NAME' => ucfirst($message->fullName),
-        'STORE_NAME' => $this->websiteName,
-        'RETURN_REF' => $message->returnRef,
-        'CREATED_AT' => $message->createdAt,
-        'ITEMS' => $items,
-        'ORDER_REF' => $message->orderRef,
-        'EMAIL' => $message->email,
-        'STATUS' => $message->status,
-        'REFUND_TYPE' => $message->refundType == ProductReturn::STORE_CREDIT ? 'Avoir d\'achat' : 'Remboursement',
-        'ADDITIONAL_DETAILS' => $message->additionalDetails ?? '',
-        'CODE_QR' => $message->codeQr ?? '',
-        'HELP_URL' => $this->frontendURL . $this->supportUrl,
-        'website_url' => $this->frontendURL,
-        'STORE_TAGLINE' => $this->websiteTagline,
-        "COMPANY_ADDRESS" => $this->companyAddress,
-        'social_instagram' => $this->socialInstagram,
-        'social_facebook' => $this->socialFacebook,
-        'social_twitter' => $this->socialTwitter,
-        'social_tiktok' => $this->socialTikTok,
-        'FAQS_URL' => $this->frontendURL . $this->faqs,
-        'PRIVACY_URL' => $this->frontendURL . $this->privacyPolicy,
-        'TERMS_URL' => $this->frontendURL . $this->generalTerms,
-        'CONTACT_URL' => $this->frontendURL . $this->contactUs,
-        'ABOUT_US_URL' => $this->frontendURL . $this->aboutUs,
-        'COKIE_POLICY_URL' => $this->frontendURL . $this->cokiePolicy,
-      ],
-      'subject' => 'Nouvelle demande de retour',
+    $params = [
+      'FULL_NAME' => ucfirst($message->fullName),
+      'STORE_NAME' => $this->websiteName,
+      'RETURN_REF' => $message->returnRef,
+      'CREATED_AT' => $message->createdAt,
+      'ITEMS' => $items,
+      'ORDER_REF' => $message->orderRef,
+      'EMAIL' => $message->email,
+      'STATUS' => $message->status,
+      'REFUND_TYPE' => $message->refundType == ProductReturn::STORE_CREDIT ? 'Avoir d\'achat' : 'Remboursement',
+      'ADDITIONAL_DETAILS' => $message->additionalDetails ?? '',
+      'CODE_QR' => $message->codeQr ?? '',
+      'HELP_URL' => $this->frontendURL . $this->supportUrl,
+      'STORE_TAGLINE' => $this->websiteTagline,
+      'COMPANY_ADDRESS' => $this->companyAddress,
+      'social_instagram' => $this->socialInstagram,
+      'social_facebook' => $this->socialFacebook,
+      'social_twitter' => $this->socialTwitter,
+      'social_tiktok' => $this->socialTikTok,
+      'PRIVACY_URL' => $this->frontendURL . $this->privacyPolicy,
+      'TERMS_URL' => $this->frontendURL . $this->generalTerms,
+      'CONTACT_URL' => $this->frontendURL . $this->contactUs,
     ];
-    $this->brevoMailer->sendEmail(
-      $emailData
+
+    $this->brevoMailer->sendLocalTemplateEmail(
+      $message->email,
+      'Nouvelle demande de retour',
+      'email/return_return.html.twig',
+      ['params' => $params],
     );
   }
 }

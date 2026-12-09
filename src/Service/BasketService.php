@@ -25,16 +25,58 @@ class BasketService
     }
 
     /**
-     * The "basket:read" representation of a basket (user or guest) plus its current "total".
+     * The "basket:read" representation of a basket (user or guest) plus its current "total". Refreshes any
+     * expired price lock first, so a line left untouched past its week shows and charges the current price.
      *
      * @return array<string, mixed>
      */
     public function normalizeWithTotal(Basket $basket): array
     {
+        $this->refreshExpiredPriceLocks($basket);
+
         $normalized = $this->normalizer->normalize($basket, null, ['groups' => ['basket:read']]);
         $normalized['total'] = $basket->getTotalAmount();
 
         return $normalized;
+    }
+
+    /**
+     * Re-prices and re-locks every line of $basket whose price lock has expired. Flushes once if anything changed.
+     */
+    public function refreshExpiredPriceLocks(Basket $basket): void
+    {
+        $changed = false;
+        foreach ($basket->getBasketItems() as $basketItem) {
+            $changed = $basketItem->refreshExpiredPriceLock() || $changed;
+        }
+
+        if ($changed) {
+            $this->entityManager->flush();
+        }
+    }
+
+    /**
+     * Re-prices and re-locks every basket line, across every basket, whose price lock has passed — unlike
+     * refreshExpiredPriceLocks(), the basket doesn't need to be reopened for this to run. Meant for cron, so
+     * priceAtAdd doesn't linger stale on abandoned baskets for code that reads it directly instead of going
+     * through BasketItem::getUnitPrice() (e.g. DeviceApprovalService).
+     *
+     * @return int how many lines were refreshed
+     */
+    public function refreshAllExpiredPriceLocks(): int
+    {
+        $count = 0;
+        foreach ($this->basketItemRepository->findWithExpiredPriceLock() as $basketItem) {
+            if ($basketItem->refreshExpiredPriceLock()) {
+                ++$count;
+            }
+        }
+
+        if ($count > 0) {
+            $this->entityManager->flush();
+        }
+
+        return $count;
     }
 
     public function createBasketForUser(User $user): Basket
@@ -81,6 +123,7 @@ class BasketService
         $basketItem->setVariant($variant);
         $basketItem->setSize($size);
         $basketItem->setPriceAtAdd((float) $product->getEffectivePriceForVariant($variant));
+        $basketItem->lockCurrentPrice();
         $basketItem->setBasket($basket);
         $basketItem->setQuantity($quantity);
         // An existing item keeps its origin; only a new line records where it came from

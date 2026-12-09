@@ -253,7 +253,7 @@ class DealService
 
     public static function maxDiscountWithoutLoss(Product $product): int
     {
-        return PriceCalculator::maxDiscountWithoutLoss((float) $product->getUsdPrice());
+        return PriceCalculator::maxDiscountWithoutLoss((float) $product->getUsdPrice(), (float) $product->getActualPrice());
     }
 
     /** @throws DealException */

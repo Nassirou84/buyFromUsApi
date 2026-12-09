@@ -186,12 +186,69 @@ final class RefundService
             throw new LogicException('refund_already_exists_for_return');
         }
 
+        $this->submitRefundToGateway($refund, 'Return ' . $return->getUid() . ' / refund ' . $refund->getReference());
+
+        return $refund;
+    }
+
+    /**
+     * Refunds an order's payment in full through the gateway when an admin cancels it and
+     * chooses "refund" over store credit. Mirrors refundProductReturn()'s gateway-call and
+     * status handling but is not tied to a ProductReturn: the whole refundable amount of
+     * $payment is refunded, split across items/shipping/tax using the order's own totals.
+     *
+     * @throws LogicException   when there is nothing left to refund (nothing written)
+     * @throws RuntimeException when the gateway refused it or its outcome is unknown
+     */
+    public function refundOrderCancellation(Order $order, Payment $payment, User $initiatedBy): Refund
+    {
+        $refundable = $this->getRefundableAmount($payment);
+        if ($refundable <= 0) {
+            throw new LogicException('nothing_left_to_refund');
+        }
+
+        $taxAmount = min((int) round((float) ($order->getTaxes() ?? 0)), $refundable);
+        $shippingAmount = min((int) round((float) ($order->getShippingFee() ?? 0)), $refundable - $taxAmount);
+        $itemsAmount = $refundable - $taxAmount - $shippingAmount;
+
+        $refund = new Refund(
+            reference: $this->buildOrderCancellationReference($order, $payment),
+            payment: $payment,
+            initiatedBy: $initiatedBy,
+            reason: Refund::REASON_ORDER_CANCELLATION,
+            itemsAmount: $itemsAmount,
+            shippingAmount: $shippingAmount,
+            taxAmount: $taxAmount,
+            note: 'Commande ' . $order->getUid() . ' annulée par un administrateur',
+        );
+
+        try {
+            $this->entityManager->persist($refund);
+            $this->entityManager->flush();
+        } catch (UniqueConstraintViolationException) {
+            // A concurrent request created the same attempt first.
+            throw new LogicException('refund_already_exists_for_order');
+        }
+
+        $this->submitRefundToGateway($refund, 'Order ' . $order->getUid() . ' cancellation / refund ' . $refund->getReference());
+
+        return $refund;
+    }
+
+    /**
+     * Calls the gateway for an already-persisted, pending $refund and records what it
+     * answered. Shared by refundProductReturn() and refundOrderCancellation().
+     *
+     * @throws RuntimeException when the gateway refused it or its outcome is unknown
+     */
+    private function submitRefundToGateway(Refund $refund, string $narration): void
+    {
         try {
             $data = $this->paystackService->refund(
                 $refund->getTransactionReference(),
                 $refund->getAmount(),
                 $refund->getCurrency(),
-                'Return ' . $return->getUid() . ' / refund ' . $refund->getReference(),
+                $narration,
             );
         } catch (DomainException $e) {
             $refund->applyGatewayStatus(Refund::STATUS_FAILED, null, ['error' => $e->getMessage()], 'api', $e->getMessage());
@@ -231,8 +288,6 @@ final class RefundService
         if (null !== $amountMismatch) {
             $this->notifyAdmin($refund, 'api');
         }
-
-        return $refund;
     }
 
     /**
@@ -710,6 +765,17 @@ final class RefundService
     private function buildReference(ProductReturn $return): string
     {
         $reference = 'RF-' . $return->getUid() . '-' . ($return->getRefunds()->count() + 1);
+
+        return strlen($reference) <= 64 ? $reference : 'RF-' . substr(hash('sha256', $reference), 0, 40);
+    }
+
+    /**
+     * Deterministic per attempt (RF-<order uid>-<n>), counted on the payment rather than a
+     * return, since an order-cancellation refund isn't tied to one.
+     */
+    private function buildOrderCancellationReference(Order $order, Payment $payment): string
+    {
+        $reference = 'RF-' . $order->getUid() . '-' . ($payment->getRefunds()->count() + 1);
 
         return strlen($reference) <= 64 ? $reference : 'RF-' . substr(hash('sha256', $reference), 0, 40);
     }

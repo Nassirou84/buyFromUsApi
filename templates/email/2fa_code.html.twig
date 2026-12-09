@@ -1,0 +1,115 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="fr">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="x-apple-disable-message-reformatting" />
+  <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
+  <title>Votre code de vérification</title>
+  <!--[if mso]>
+  <style type="text/css">
+    body, table, td, p, a { font-family: Arial, Helvetica, sans-serif !important; }
+  </style>
+  <![endif]-->
+  <style type="text/css">
+    body {
+      margin: 0 !important;
+      padding: 0 !important;
+      -webkit-text-size-adjust: 100% !important;
+      background-color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    }
+    table {
+      border-spacing: 0 !important;
+      border-collapse: collapse !important;
+      mso-table-lspace: 0pt !important;
+      mso-table-rspace: 0pt !important;
+    }
+    img {
+      border: 0;
+      outline: none;
+      text-decoration: none;
+      display: block;
+    }
+    a { text-decoration: none; color: #2563eb; }
+    @media only screen and (max-width: 480px) {
+      .email-container { width: 100% !important; max-width: 100% !important; border-radius: 0 !important; }
+      .mobile-padding { padding-left: 20px !important; padding-right: 20px !important; }
+      .code-text { font-size: 28px !important; letter-spacing: 6px !important; }
+    }
+  </style>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f1f5f9; color: #0f172a;">
+
+  <div style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden; mso-hide: all;">
+    Votre code de vérification est {{ params.CODE }}. Il expire dans {{ params.EXPIRY_MINUTES }} minutes.
+  </div>
+
+  <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f1f5f9;">
+    <tr>
+      <td align="center" style="padding: 24px 12px;">
+
+        <!--[if (gte mso 9)|(IE)]>
+        <table role="presentation" width="480" align="center" border="0" cellpadding="0" cellspacing="0">
+        <tr>
+        <td>
+        <![endif]-->
+        <table role="presentation" class="email-container" width="100%" border="0" cellpadding="0" cellspacing="0" style="max-width: 480px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+
+          <!-- HEADER -->
+          <tr>
+            <td class="mobile-padding" style="padding: 22px 28px; border-bottom: 1px solid #f1f5f9;">
+              <img src="https://storage.googleapis.com/flotboutique/images/logo/icon-blue-1024px.png" alt="{{ params.STORE_NAME }}" width="30" height="30" style="display: block; width: 30px; height: 30px; border: 0;" />
+            </td>
+          </tr>
+
+          <!-- BODY -->
+          <tr>
+            <td class="mobile-padding" style="padding: 28px; text-align: center;">
+              <p style="margin: 0 0 18px 0; font-size: 14px; line-height: 20px; color: #334155;">
+                Bonjour {{ params.FIRST_NAME }}, voici votre code de vérification pour {{ params.ACTION_TYPE }} :
+              </p>
+
+              <!-- CODE -->
+              <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 18px; margin: 0 0 16px 0;">
+                <span class="code-text" style="font-family: Consolas, Menlo, 'Courier New', monospace; font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #2563eb;">
+                  {{ params.CODE }}
+                </span>
+              </div>
+
+              <p style="margin: 0 0 20px 0; font-size: 13px; color: #64748b;">
+                Ce code expire dans <strong style="color: #0f172a;">{{ params.EXPIRY_MINUTES }} minutes</strong>. Ne le partagez avec personne.
+              </p>
+
+              <p style="margin: 0 0 4px 0; font-size: 12px; line-height: 18px; color: #94a3b8;">
+                Demande reçue le {{ params.TIMESTAMP }} ({{ params.DEVICE_INFO }}).
+              </p>
+              <p style="margin: 0; font-size: 12px; line-height: 18px; color: #475569;">
+                Vous n'êtes pas à l'origine de cette demande ? <a href="{{ params.CHANGE_PASSWORD_URL }}" style="font-weight: 600;">Changez votre mot de passe</a> ou contactez
+                <a href="mailto:{{ params.SUPPORT_EMAIL }}" style="font-weight: 600;">{{ params.SUPPORT_EMAIL }}</a>.
+              </p>
+            </td>
+          </tr>
+
+          <!-- FOOTER -->
+          <tr>
+            <td class="mobile-padding" style="padding: 18px 28px; background-color: #0f172a; text-align: center;">
+              <div style="color: #64748b; font-size: 11px; line-height: 16px;">
+                &copy; 2026 {{ params.STORE_NAME }}. Cet e-mail transactionnel concerne votre sécurité.
+              </div>
+            </td>
+          </tr>
+
+        </table>
+        <!--[if (gte mso 9)|(IE)]>
+        </td>
+        </tr>
+        </table>
+        <![endif]-->
+
+      </td>
+    </tr>
+  </table>
+
+</body>
+</html>

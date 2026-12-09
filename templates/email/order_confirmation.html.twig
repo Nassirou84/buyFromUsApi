@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="x-apple-disable-message-reformatting" />
   <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
-  <title>Commande expédiée - {{ params.ORDER_REF }}</title>
+  <title>Confirmation de commande - {{ params.ORDER_NUMBER }}</title>
   <!--[if mso]>
   <style type="text/css">
     body, table, td, a, span { font-family: Arial, Helvetica, sans-serif !important; }
@@ -46,7 +46,7 @@
       box-sizing: border-box;
       -webkit-font-smoothing: antialiased;
     }
-
+    
     /* Interactive states for capable email clients */
     .track-btn:hover { background-color: #f8fafc !important; color: #1d4ed8 !important; }
     .footer-link:hover { color: #ffffff !important; text-decoration: underline !important; }
@@ -85,6 +85,9 @@
       }
       .mobile-stack-gap {
         margin-bottom: 12px !important;
+      }
+      .mobile-center {
+        text-align: center !important;
       }
       .mobile-hide {
         display: none !important;
@@ -200,35 +203,35 @@
 
         <!-- Main Card Container -->
         <table role="presentation" class="email-container" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 620px; width: 100%; background-color: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05); margin: 0 auto;">
-
+          
           <!-- BRAND HEADER -->
           <tr>
             <td class="mobile-padding" style="padding: 22px 30px; border-bottom: 1px solid #f1f5f9; background-color: #ffffff;">
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
                   <td class="header-stack" valign="middle">
-                    <span style="font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: #2563eb; text-decoration: none;">{{ params.STORE_NAME }}</span>
+                    <img src="https://storage.googleapis.com/flotboutique/images/logo/icon-blue-1024px.png" alt="{{ params.STORE_NAME }}" width="32" height="32" style="display: block; width: 32px; height: 32px; border: 0;" />
                   </td>
                   <td class="header-right-cell" valign="middle" align="right">
                     <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8;">Commande</div>
-                    <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ params.ORDER_REF }}</div>
+                    <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ params.ORDER_NUMBER }}</div>
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
 
-          <!-- HERO SHIPPED STATUS -->
+          <!-- HERO SUCCESS STATUS -->
           <tr>
             <td class="mobile-padding-hero" style="padding: 30px 30px 22px 30px; background: #fafcff; border-bottom: 1px solid #f1f5f9;">
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
                   <td width="46" valign="top" style="padding-right: 14px;">
-                    <!-- Blue Truck Circle Icon -->
-                    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="42" height="42" style="background-color: #dbeafe; border-radius: 50%; text-align: center;">
+                    <!-- Emerald Check Circle Icon -->
+                    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="42" height="42" style="background-color: #d1fae5; border-radius: 50%; text-align: center;">
                       <tr>
-                        <td align="center" valign="middle" style="color: #2563eb; font-size: 19px; line-height: 1;">
-                          &#128666;
+                        <td align="center" valign="middle" style="color: #059669; font-size: 20px; font-weight: bold; line-height: 1;">
+                          &#10003;
                         </td>
                       </tr>
                     </table>
@@ -237,142 +240,130 @@
                     <!-- Status Badge -->
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 8px;">
                       <tr>
-                        <td style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 9999px; padding: 3px 10px; font-size: 11px; font-weight: 700; color: #1d4ed8; text-transform: uppercase; letter-spacing: 0.04em;">
-                          Commande expédiée
+                        <td style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 9999px; padding: 3px 10px; font-size: 11px; font-weight: 700; color: #047857; text-transform: uppercase; letter-spacing: 0.04em;">
+                          Commande confirmé
                         </td>
                       </tr>
                     </table>
-
+                    
                     <h1 class="headline-text" style="margin: 0 0 8px 0; font-size: 23px; font-weight: 700; letter-spacing: -0.02em; color: #0f172a; line-height: 29px; word-break: break-word;">
-                      Bonne nouvelle, {{ params.FULL_NAME }} ! Votre commande est en route.
+                      Merci pour votre achat, {{ params.FIRSTNAME }} !
                     </h1>
                     <p style="margin: 0; font-size: 14px; color: #475569; line-height: 22px; word-break: break-word;">
-                      Votre commande <strong style="color: #0f172a;">{{ params.ORDER_REF }}</strong> a été expédiée à votre adresse et est maintenant en chemin. Restez à l'écoute : nous vous tiendrons informé(e) de chaque nouvelle étape de son acheminement.
+                      Votre commande a bien été reçue. Notre équipe logistique prépare vos articles avec le plus grand soin.
                     </p>
                   </td>
                 </tr>
               </table>
 
-              <!-- SHIPPED DATE & ESTIMATED DELIVERY BANNER -->
+              <!-- ESTIMATED DELIVERY & TRACK ORDER CTA BANNER -->
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-top: 22px; background-color: #2563eb; border-radius: 12px; overflow: hidden;">
                 <tr>
                   <td class="mobile-padding" style="padding: 18px 22px;">
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                       <tr>
-                        <td class="banner-stack" valign="middle" style="word-break: break-word; padding-bottom: 10px;">
-                          <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #bfdbfe;">
-                            Expédiée le
-                          </div>
-                          <div style="font-size: 15px; font-weight: 700; color: #ffffff; margin-top: 4px;">
-                            &#128197;&nbsp; {{ params.SHIPPED_AT }}
-                          </div>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td class="banner-stack" valign="middle" style="word-break: break-word; padding-top: 10px; border-top: 1px solid #3b76ef;">
+                        <td class="banner-stack" valign="middle" style="word-break: break-word;">
                           <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #bfdbfe;">
                             Livraison estimée
                           </div>
                           <div style="font-size: 15px; font-weight: 700; color: #ffffff; margin-top: 4px;">
-                            &#128230;&nbsp; {{ params.ESTIMATED_DELIVERY }}
+                            &#128666;&nbsp; {{ params.DELIVERY_WINDOW }}
                           </div>
                         </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-              </table>
-
-            </td>
-          </tr>
-
-          <!-- SHIPPED ITEMS DETAILS -->
-          <tr>
-            <td class="mobile-padding" style="padding: 22px 30px; border-bottom: 1px solid #f1f5f9;">
-              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom: 12px;">
-                <tr>
-                  <td>
-                    <span style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8;">
-                      Articles expédiés
-                    </span>
-                  </td>
-                  <td align="right">
-                    <span style="font-size: 12px; color: #94a3b8;">Réf : {{ params.ORDER_REF }}</span>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Order Items Card -->
-              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px;">
-                <tr>
-                  <td style="padding: 16px 18px; word-break: break-word; overflow-wrap: anywhere;">
-
-                    <!-- One block per shipped item -->
-                    {% for item in params.ITEMS %}
-                    <table role="presentation" class="product-row-table" border="0" cellpadding="0" cellspacing="0" width="100%" {% if not loop.first %}style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #e2e8f0;"{% endif %}>
-                      <tr>
-                        <!-- Product thumbnail -->
-                        {% if item.IMAGE %}
-                        <td valign="top" width="56" class="product-thumb-cell" style="width: 56px; padding-right: 12px;">
-                          <img src="{{ item.IMAGE }}" alt="{{ item.TITLE }}" width="52" height="52" class="product-thumb-img" style="display: block; width: 52px; height: 52px; border-radius: 8px; border: 1px solid #e2e8f0; background-color: #ffffff;" />
-                        </td>
-                        {% endif %}
-
-                        <!-- Item details -->
-                        <td valign="top" style="word-break: break-word; overflow-wrap: anywhere;">
-                          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+                        <td class="banner-button-cell" valign="middle" align="right" style="padding-left: 16px;">
+                          <!-- Bulletproof Button -->
+                          <table role="presentation" class="banner-btn-table" border="0" cellpadding="0" cellspacing="0" style="border-collapse:separate;">
                             <tr>
-                              <td valign="top" style="word-break: break-word; overflow-wrap: anywhere;">
-                                <div style="font-size: 16px; font-weight: 700; color: #0f172a; line-height: 22px; word-break: break-word;">
-                                  {{ item.TITLE }}
-                                </div>
-                                {% if item.VARIANT %}
-                                <div style="margin-top: 6px;">
-                                  <span style="display: inline-block; background-color: #eef2ff; border: 1px solid #c7d2fe; border-radius: 6px; padding: 3px 9px; font-size: 12px; font-weight: 700; color: #4338ca; word-break: break-word;">
-                                    &#10003;&nbsp;{{ item.VARIANT }}
-                                  </span>
-                                </div>
-                                {% endif %}
-                              </td>
-                              <td valign="top" align="right" class="product-price-cell" style="padding-left: 10px; white-space: nowrap;">
-                                <span style="display: inline-block; background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 9999px; padding: 3px 10px; font-size: 12px; font-weight: 700; color: #1d4ed8;">
-                                  Qté&nbsp;{{ item.QUANTITY }}
-                                </span>
+                              <td align="center" bgcolor="#ffffff" style="border-radius: 8px;">
+                                <a href="{{ params.TRACKING_URL }}" target="_blank" class="track-btn banner-btn-a" style="display: inline-block; padding: 11px 20px; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; font-weight: 700; color: #2563eb; text-decoration: none; border-radius: 8px; background-color: #ffffff; white-space: nowrap;">
+                                  Suivre ma commande
+                                </a>
                               </td>
                             </tr>
                           </table>
                         </td>
                       </tr>
                     </table>
-                    {% endfor %}
-
                   </td>
                 </tr>
+              </table>
+
+            </td>
+          </tr>
+
+          <!-- ITEMS IN THIS SHIPMENT (ITEMIZED LIST) -->
+          <tr>
+            <td class="mobile-padding" style="padding: 22px 30px; border-bottom: 1px solid #f1f5f9;">
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom: 8px;">
+                <tr>
+                  <td>
+                    <span style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8;">
+                      Articles commandés
+                    </span>
+                  </td>
+                  <td align="right">
+                    <span style="font-size: 12px; color: #94a3b8;">Colissimo Suivi &bull; Remis contre signature</span>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Product List Table -->
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+                {% for item in params.ITEMS %}
+            <tr>
+              <td style="padding: 14px 0; border-bottom: 1px solid #f1f5f9;">
+                <table role="presentation" class="product-row-table" border="0" cellpadding="0" cellspacing="0" width="100%">
+                  <tr>
+                    <td class="product-thumb-cell" width="60" valign="top" style="padding-right: 14px;">
+                      <img src="{{ item.IMAGE_URL }}" class="product-thumb-img" width="60" height="60" alt="{{ item.NAME }}" style="display:block; width:60px; height:60px; border-radius:10px; border:1px solid #e2e8f0; object-fit:contain; background:#f8fafc;" />
+                    </td>
+                    <td valign="top" style="font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; word-break: break-word; overflow-wrap: anywhere;">
+                      <div style="font-size: 14px; font-weight: 600; color: #0f172a; line-height: 20px; word-break: break-word;">{{ item.NAME }}</div>
+                      <div style="font-size: 12px; color: #64748b; margin-top: 3px;">{{ item.VARIANT }} &bull; Qté : {{ item.QUANTITY }}</div>
+                      <div style="font-size: 11px; color: #2563eb; font-weight: 500; margin-top: 4px;">Réf : {{ item.SKU }}</div>
+                    </td>
+                    <td class="product-price-cell" width="85" valign="top" align="right" style="font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 700; color: #0f172a; white-space: nowrap;">
+                      {{ item.PRICE }} {{ params.CURRENCY }}
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            {% endfor %}
               </table>
             </td>
           </tr>
 
-          <!-- DELIVERY TRACKING -->
+          <!-- PRICING CALCULATION SUMMARY -->
           <tr>
-            <td class="mobile-padding" style="padding: 24px 30px; border-bottom: 1px solid #f1f5f9;">
-              <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; margin-bottom: 10px;">
-                &#128269;&nbsp; Suivi de livraison
-              </div>
-              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px;">
+            <td class="mobile-padding" style="padding: 18px 30px; background-color: #f8fafc; border-bottom: 1px solid #f1f5f9;">
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
-                  <td style="padding: 16px 18px; word-break: break-word; overflow-wrap: anywhere;">
+                  <td class="mobile-hide" width="35%"></td>
+                  <td class="mobile-stack pricing-summary-block" width="65%">
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                       <tr>
-                        <td class="mobile-stack mobile-stack-gap" valign="top" style="word-break: break-word;">
-                          <div style="font-size: 13px; color: #475569; line-height: 20px; word-break: break-word;">
-                            Suivez l'acheminement de votre colis à tout moment grâce à votre numéro de commande <strong style="color: #0f172a;">{{ params.ORDER_REF }}</strong>.
-                          </div>
-                        </td>
-                        <td class="mobile-stack" valign="middle" align="right" style="padding-left: 12px; white-space: nowrap;">
-                          <a href="{{ params.TRACKING_URL }}" class="track-btn" target="_blank" style="display: inline-block; padding: 9px 16px; border: 1px solid #bfdbfe; border-radius: 8px; font-size: 12px; font-weight: 700; color: #1d4ed8; text-decoration: none; background-color: #eff6ff; white-space: nowrap;">
-                            Suivre ma commande
-                          </a>
-                        </td>
+                        <td style="padding: 4px 0; font-size: 13px; color: #64748b;">Sous-total</td>
+                        <td align="right" style="padding: 4px 0; font-size: 13px; font-weight: 600; color: #1e293b;">{{ params.SUBTOTAL }} {{ params.CURRENCY }}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 4px 0; font-size: 13px; color: #64748b;">Reduction</td>
+                        <td align="right" style="padding: 4px 0; font-size: 13px; font-weight: 700; color: #16a34a;">{{ params.DISCOUNT }} {{ params.CURRENCY }}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 4px 0; font-size: 13px; color: #64748b;">Livraison ({{ params.SHIPPING_TYPE }})</td>
+                        <td align="right" style="padding: 4px 0; font-size: 13px; font-weight: 700; color: #16a34a;">{{ params.SHIPPING_FEE }} {{ params.CURRENCY }}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 4px 0; font-size: 13px; color: #64748b;">TVA & Taxes (18%)</td>
+                        <td align="right" style="padding: 4px 0; font-size: 13px; font-weight: 600; color: #1e293b;">{{ params.TAX }} {{ params.CURRENCY }}</td>
+                      </tr>
+                      <tr>
+                        <td colspan="2" style="padding-top: 10px; border-bottom: 1px solid #e2e8f0;"></td>
+                      </tr>
+                      <tr>
+                        <td style="padding-top: 12px; font-size: 15px; font-weight: 700; color: #0f172a;">Total TTC payé</td>
+                        <td align="right" style="padding-top: 12px; font-size: 20px; font-weight: 800; color: #2563eb;">{{ params.TOTAL }} {{ params.CURRENCY }}</td>
                       </tr>
                     </table>
                   </td>
@@ -381,7 +372,54 @@
             </td>
           </tr>
 
-          <!-- DELIVERY JOURNEY STEPS (STACKS ON MOBILE) -->
+          <!-- SHIPPING ADDRESS & PAYMENT METHOD (2 COLUMNS THAT STACK ON MOBILE) -->
+          <tr>
+            <td class="mobile-padding" style="padding: 24px 30px; border-bottom: 1px solid #f1f5f9;">
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
+                <tr>
+                  <!-- Shipping Address Card -->
+                  <td class="mobile-stack mobile-stack-gap" width="48%" valign="top" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; box-sizing: border-box; word-break: break-word;">
+                    <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; margin-bottom: 8px;">
+                      &#128205;&nbsp; Adresse de livraison
+                    </div>
+                    <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 4px;">
+                      {{ params.SHIPPING_NAME }}
+                    </div>
+                    <div style="font-size: 13px; color: #475569; line-height: 20px;">
+                      {{ params.SHIPPING_ADDRESS }} {{ params.SHIPPING_ADDRESS_SUITE }}<br />
+                      {{ params.SHIPPING_CITY }}<br />
+                      {{ params.SHIPPING_STATE }}
+                    </div>
+                    <div style="font-size: 12px; color: #64748b; margin-top: 8px;">
+                      &#9742;&nbsp; {{ params.SHIPPING_PHONE }}
+                    </div>
+                  </td>
+
+                  <td width="4%" class="mobile-hide" style="font-size:0; line-height:0;">&nbsp;</td>
+
+                  <!-- Payment Method Card -->
+                  <td class="mobile-stack" width="48%" valign="top" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; box-sizing: border-box; word-break: break-word;">
+                    <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; margin-bottom: 8px;">
+                      &#128179;&nbsp; Mode de paiement
+                    </div>
+                    <div style="margin-bottom: 6px;">
+                      <span style="font-size: 14px; font-weight: 700; color: #0f172a;">
+                        {{ params.PAYMENT_TYPE }}
+                      </span>
+                    </div>
+                    <div style="font-size: 13px; color: #475569;">
+                      <strong style="color: #0f172a;">{{ params.PAYMENT_LAST4 }}</strong>
+                    </div>
+                    <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b;">
+                      Statut : <strong style="color: #059669; font-weight: 700;">{{ params.PAYMENT_STATUS }}</strong>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- FULFILLMENT & SERVICE PERKS (STACKS ON MOBILE) -->
           <tr>
             <td class="mobile-padding" style="padding: 18px 30px; background-color: #f0f7ff; border-bottom: 1px solid #e2e8f0;">
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
@@ -389,10 +427,10 @@
                   <td class="mobile-stack mobile-stack-gap" width="33.33%" valign="top" style="padding-right: 10px;">
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                       <tr>
-                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#9989;</td>
+                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#128230;</td>
                         <td valign="top" style="word-break: break-word;">
-                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Colis expédié</div>
-                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Votre commande est en route vers vous</div>
+                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Expédition soignée</div>
+                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Emballage écoresponsable et calage protecteur</div>
                         </td>
                       </tr>
                     </table>
@@ -400,10 +438,10 @@
                   <td class="mobile-stack mobile-stack-gap" width="33.33%" valign="top" style="padding-right: 10px;">
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                       <tr>
-                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#128666;</td>
+                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#128260;</td>
                         <td valign="top" style="word-break: break-word;">
-                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">En cours de livraison</div>
-                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Votre colis est actuellement en transit</div>
+                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Retours sous 14 jours</div>
+                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Retour simplifié et sans frais</div>
                         </td>
                       </tr>
                     </table>
@@ -411,10 +449,10 @@
                   <td class="mobile-stack" width="33.33%" valign="top">
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                       <tr>
-                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#127968;</td>
+                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#127911;</td>
                         <td valign="top" style="word-break: break-word;">
-                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Livraison</div>
-                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Estimée le {{ params.ESTIMATED_DELIVERY }}</div>
+                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Support dédié</div>
+                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Service client disponible 7j/7</div>
                         </td>
                       </tr>
                     </table>
@@ -442,6 +480,11 @@
                       Voir ma commande
                     </a>
                   </td>
+                  <td class="action-btn-cell" style="padding: 0 4px;">
+                    <a href="{{ params.INVOICE_URL }}" class="action-btn" target="_blank" style="display: inline-block; padding: 9px 16px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12px; font-weight: 600; color: #334155; text-decoration: none; background-color: #ffffff; white-space: nowrap;">
+                      Facture (PDF)
+                    </a>
+                  </td>
                 </tr>
               </table>
             </td>
@@ -453,7 +496,7 @@
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
                   <td class="footer-stack" valign="top" style="word-break: break-word;">
-                    <span style="font-size: 16px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">{{ params.STORE_NAME }}</span>
+                    <img src="https://storage.googleapis.com/flotboutique/images/logo/icon-blue-1024px.png" alt="{{ params.STORE_NAME }}" width="28" height="28" style="display: block; width: 28px; height: 28px; border: 0;" />
                     <p style="margin: 4px 0 0 0; color: #64748b; font-size: 11px; line-height: 16px;">
                       {{ params.STORE_TAGLINE }}
                     </p>
@@ -487,7 +530,7 @@
                               style="width: 16px; height: 16px; display: block; border: 0; filter: brightness(0) invert(1); opacity: 0.85;" />
                           </a>
                         </td>
-                        <!-- X (Twitter) Logo -->
+                        <!-- Twitter Logo -->
                         <td valign="middle">
                           <a href="{{params.social_twitter}}" target="_blank" title="X"
                             style="text-decoration: none; display: inline-block;">
