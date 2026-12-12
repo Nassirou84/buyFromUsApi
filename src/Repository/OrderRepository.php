@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\Order;
+use App\Entity\OrderItem;
 use App\Entity\User;
 use App\Enumeration\OrderStatusEnum;
 use DateTimeInterface;
@@ -102,6 +103,28 @@ class OrderRepository extends ServiceEntityRepository
             ->getResult();
 
         return $orders;
+    }
+
+    /**
+     * The item of the user's most recently placed order, for the personalized-recommendations marketing
+     * email (app:marketing:personalized-recommendations). Queries from OrderItem directly so the newest
+     * order's item comes back without fetching the whole order.
+     */
+    public function findMostRecentItem(User $user): ?OrderItem
+    {
+        /** @var ?OrderItem $item */
+        $item = $this->getEntityManager()->createQueryBuilder()
+            ->select('oi')
+            ->from(OrderItem::class, 'oi')
+            ->join('oi.currentOrder', 'o')
+            ->andWhere('o.customer = :user')
+            ->setParameter('user', $user)
+            ->orderBy('o.createdAt', 'DESC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return $item;
     }
 
     //    /**

@@ -46,6 +46,7 @@ framework:
             'App\Message\PromoCodeExpiringMessage': async_priority_low
             'App\Message\PromoCodeOfferMessage': async_priority_low
             'App\Message\ReviewRequestMessage': async_priority_low
+            'App\Message\PersonalizedRecommendationsMessage': async_priority_low
 
 # when@test:
 #    framework:

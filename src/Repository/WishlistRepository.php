@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repository;
 
+use App\Entity\User;
 use App\Entity\Wishlist;
 use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -34,6 +35,22 @@ class WishlistRepository extends ServiceEntityRepository
             ->setParameter('before', $before)
             ->getQuery()
             ->getResult()
+        ;
+    }
+
+    /**
+     * The user's most recently added wishlist row, for the personalized-recommendations marketing email
+     * (app:marketing:personalized-recommendations).
+     */
+    public function findMostRecent(User $user): ?Wishlist
+    {
+        return $this->createQueryBuilder('w')
+            ->andWhere('w.user = :user')
+            ->setParameter('user', $user)
+            ->orderBy('w.createdAt', 'DESC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult()
         ;
     }
 
