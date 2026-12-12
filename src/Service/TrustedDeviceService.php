@@ -260,11 +260,16 @@ class TrustedDeviceService
             if (!$device->isTrusted() && TrustedDeviceStatusEnum::REVOKED !== $device->getStatus()) {
                 $device->markLoginVerified();
 
-                if (!$this->hasTrustedKeyBoundDevice($user)) {
+                $justTrusted = !$this->hasTrustedKeyBoundDevice($user);
+                if ($justTrusted) {
                     $device->markTrusted();
                 }
 
                 $this->entityManagerInterface->flush();
+
+                if ($justTrusted) {
+                    $this->trustScheduler->alertDeviceTrusted($device);
+                }
             }
 
             return $device;

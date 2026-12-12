@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Entity\UserProfile;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -65,6 +66,40 @@ final class EditCurrentUserController extends AbstractController
                 return $this->json(['error' => 'Invalid twoFactorContactMethod'], 400);
             }
             $user->setTwoFactorContactMethod($data['twoFactorContactMethod']);
+        }
+        if (isset($data['userProfile'])) {
+            if (!is_array($data['userProfile'])) {
+                return $this->json(['error' => 'Invalid userProfile'], 400);
+            }
+
+            // Marketing/engagement notification toggles; key names match UserProfile's properties 1:1.
+            $notificationFields = [
+                'cartReminder' => 'setCartReminder',
+                'cartPriceDrop' => 'setCartPriceDrop',
+                'wishlistReminder' => 'setWishlistReminder',
+                'promoCodeExpiring' => 'setPromoCodeExpiring',
+                'promoCodeOffer' => 'setPromoCodeOffer',
+                'personalizedRecommendations' => 'setPersonalizedRecommendations',
+                'reviewRequest' => 'setReviewRequest',
+                'inactivityReminder' => 'setInactivityReminder',
+                'dealStarted' => 'setDealStarted',
+            ];
+
+            $userProfile = $user->getUserProfile();
+            if (null === $userProfile) {
+                $userProfile = new UserProfile();
+                $user->setUserProfile($userProfile);
+            }
+
+            foreach ($notificationFields as $field => $setter) {
+                if (!isset($data['userProfile'][$field])) {
+                    continue;
+                }
+                if (!is_bool($data['userProfile'][$field])) {
+                    return $this->json(['error' => sprintf('Invalid userProfile.%s', $field)], 400);
+                }
+                $userProfile->{$setter}($data['userProfile'][$field]);
+            }
         }
         $entityManager->persist($user);
         $entityManager->flush();

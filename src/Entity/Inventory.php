@@ -6,6 +6,7 @@ use App\Repository\InventoryRepository;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: InventoryRepository::class)]
+#[ORM\Index(name: 'idx_inventory_serial_number', columns: ['serial_number'])]
 class Inventory
 {
 
@@ -40,6 +41,18 @@ class Inventory
 
     #[ORM\Column(nullable: true)]
     private ?bool $canBeResold = null;
+
+    /** Serial number scanned or typed when the stock was added. Null for returns and older entries. */
+    #[ORM\Column(length: 100, nullable: true)]
+    private ?string $serialNumber = null;
+
+    /** Admin who added the stock by hand (type stock). Null for entries created by the system. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?User $addedBy = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTime $updatedAt = null;
 
     public function __construct()
     {
@@ -131,6 +144,42 @@ class Inventory
     public function setCanBeResold(?bool $canBeResold): static
     {
         $this->canBeResold = $canBeResold;
+
+        return $this;
+    }
+
+    public function getSerialNumber(): ?string
+    {
+        return $this->serialNumber;
+    }
+
+    public function setSerialNumber(?string $serialNumber): static
+    {
+        $this->serialNumber = $serialNumber;
+
+        return $this;
+    }
+
+    public function getAddedBy(): ?User
+    {
+        return $this->addedBy;
+    }
+
+    public function setAddedBy(?User $addedBy): static
+    {
+        $this->addedBy = $addedBy;
+
+        return $this;
+    }
+
+    public function getUpdatedAt(): ?\DateTime
+    {
+        return $this->updatedAt;
+    }
+
+    public function setUpdatedAt(?\DateTime $updatedAt): static
+    {
+        $this->updatedAt = $updatedAt;
 
         return $this;
     }

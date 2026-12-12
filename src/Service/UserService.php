@@ -6,9 +6,11 @@ namespace App\Service;
 
 use App\Entity\Setting;
 use App\Entity\User;
+use App\Entity\UserProfile;
 use App\Message\AdminResetLinkMessage;
 use App\Message\NewAdminCreatedMessage;
 use App\Message\NewDriverMessage;
+use App\Message\PasswordChangedMessage;
 use App\Message\WelcomeMessage;
 use App\Repository\UserRepository;
 use App\Service\PromoCodeService;
@@ -54,6 +56,8 @@ class UserService
         $this->entityManager->persist($user);
         $this->entityManager->flush();
         $this->basketService->createBasketForUser($user);
+        $user->setUserProfile(new UserProfile());
+        $this->entityManager->flush();
         $this->orderService->assignPreviousOrderToUser($user);
         $welcomeCodeSetting = $this->settingService->getSetting(Setting::WELCOME_PROMO_CODE);
         $promoCode = null;
@@ -126,6 +130,10 @@ class UserService
         $user->setPassword($hashedPassword);
         $this->entityManager->persist($user);
         $this->entityManager->flush();
+
+        if (null !== $user->getId()) {
+            $this->messageBusInterface->dispatch(new PasswordChangedMessage($user->getId()));
+        }
     }
 
     public function createAdminUser(array $data): User

@@ -201,6 +201,10 @@ class DeviceApprovalService
 
         $this->entityManager->flush();
 
+        if ($approve) {
+            $this->trustScheduler->alertDeviceTrusted($requester);
+        }
+
         return ['status' => 200, 'body' => [
             'success' => true,
             'message' => $approve ? 'device_approved' : 'device_denied',
@@ -239,34 +243,24 @@ class DeviceApprovalService
     }
 
     /**
-     * "This wasn't me" link from the security alert email. Only works from one of the user's
-     * trusted devices (signed request), so a hijacked inbox alone cannot use it to block the
-     * owner's devices, and the link cannot approve anything. Blocks the device the email was
-     * about, ends its sessions, cancels its waiting period / recovery and blocked payments.
-     * Single use: the token is cleared.
+     * "This wasn't me" link from the security alert email. The one-time token is the whole
+     * authorization: it was only ever sent to the account's own inbox, is single-use (cleared
+     * as soon as it is used, or once it expires), and is looked up scoped to the signed-in
+     * account, so it cannot block another user's device. No trusted device is required to use
+     * it, unlike approve/deny/revoke, so it still works for an account with no other trusted
+     * device. Blocks the device the email was about, ends its sessions, cancels its waiting
+     * period / recovery and blocked payments.
      *
      * @return array{status: int, body: array<string, mixed>}
      */
-    public function blockByLink(User $user, Request $request, string $token): array
+    public function blockByLink(User $user, string $token): array
     {
-        $approver = $this->requireTrustedDevice($user, $request);
-        if (is_array($approver)) {
-            return $approver;
-        }
-
         $target = '' === $token ? null : $this->trustedDeviceRepository->findOneByBlockToken($user, hash('sha256', $token));
         if (null === $target || !$target->isBlockTokenValid()) {
             return ['status' => 404, 'body' => ['success' => false, 'message' => 'block_link_invalid']];
         }
 
-        if ($target === $approver) {
-            $target->setBlockToken(null, null);
-            $this->entityManager->flush();
-
-            return ['status' => 400, 'body' => ['success' => false, 'message' => 'cannot_revoke_current_device']];
-        }
-
-        $this->closeDeviceRequests($target, BlockedTransactionStatusEnum::DENIED, $approver);
+        $this->closeDeviceRequests($target, BlockedTransactionStatusEnum::DENIED, null);
         $this->trustScheduler->closeRecoveries($target, DeviceRecoveryStatusEnum::CANCELLED);
         $target->markRevoked(); // also clears the link token
         $this->trustedDeviceService->revokeSessions($target);
@@ -304,6 +298,7 @@ class DeviceApprovalService
         $this->trustScheduler->closeRecoveries($target, DeviceRecoveryStatusEnum::COMPLETED);
         $target->markTrusted();
         $this->entityManager->flush();
+        $this->trustScheduler->alertDeviceTrusted($target);
 
         return ['status' => 200, 'body' => ['success' => true, 'message' => 'device_approved', 'device' => $this->deviceSummary($target)]];
     }
@@ -380,6 +375,7 @@ class DeviceApprovalService
         // The emailed code is confirmed: trust the device right away, no waiting period.
         $device->markTrusted();
         $this->entityManager->flush();
+        $this->trustScheduler->alertDeviceTrusted($device);
 
         return ['status' => 200, 'body' => [
             'success' => true,

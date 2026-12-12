@@ -250,6 +250,10 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[Groups(['user:login:read', 'user:admin:read'])]
     private ?int $creditBalance = null;
 
+    #[ORM\OneToOne(mappedBy: 'user', cascade: ['persist', 'remove'])]
+    #[Groups(['user:read', 'user:login:read'])]
+    private ?UserProfile $userProfile = null;
+
     public function __construct()
     {
         $this->country = 'CIV';
@@ -852,6 +856,23 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function setCreditBalance(?int $creditBalance): static
     {
         $this->creditBalance = $creditBalance;
+
+        return $this;
+    }
+
+    public function getUserProfile(): ?UserProfile
+    {
+        return $this->userProfile;
+    }
+
+    public function setUserProfile(UserProfile $userProfile): static
+    {
+        // set the owning side of the relation if necessary
+        if ($userProfile->getUser() !== $this) {
+            $userProfile->setUser($this);
+        }
+
+        $this->userProfile = $userProfile;
 
         return $this;
     }

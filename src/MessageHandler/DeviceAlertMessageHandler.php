@@ -72,10 +72,15 @@ class DeviceAlertMessageHandler extends MessageHandlerParentClass
 
         $reason = match ($message->reason) {
             DeviceAlertMessage::REASON_NEW_DEVICE => 'Connexion depuis un nouvel appareil',
+            DeviceAlertMessage::REASON_DEVICE_TRUSTED => 'Appareil marqué comme appareil de confiance',
             DeviceTrustScheduler::REASON_EMAIL => 'Appareil confirmé par un code envoyé à votre e-mail',
             DeviceTrustScheduler::REASON_SUPPORT => 'Accès rétabli par notre support après vérification de votre identité',
             default => 'Activité sur votre compte',
         };
+
+        $subject = DeviceAlertMessage::REASON_DEVICE_TRUSTED === $message->reason
+            ? 'Un appareil de confiance a été ajouté à votre compte'
+            : 'Alerte de sécurité : nouvel appareil sur votre compte';
 
         $trustedAt = null !== $message->trustScheduledAt
             ? (new \DateTimeImmutable($message->trustScheduledAt))->format('d/m/Y à H:i')
@@ -105,7 +110,7 @@ class DeviceAlertMessageHandler extends MessageHandlerParentClass
 
         $this->brevoMailer->sendLocalTemplateEmail(
             $user->getEmail(),
-            'Alerte de sécurité : nouvel appareil sur votre compte',
+            $subject,
             'email/device_alert.html.twig',
             ['params' => $params],
         );
