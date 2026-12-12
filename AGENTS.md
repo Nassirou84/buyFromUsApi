@@ -74,6 +74,15 @@ php bin/console app:deals:sync-index      # cron every 5 min: re-index products 
 php bin/console app:deals:deactivate-ended         # cron every 15 min: isActive=false on campaigns past endsAt (bookkeeping; pricing already ignores them by date)
 php bin/console app:promo-codes:deactivate-expired # cron every 15 min: isActive=false on codes past expiresAt (bookkeeping; checkout already rejects them by date)
 php bin/console app:product-views:sync    # cron every 5 min: flush Redis product-view counters (ProductBySlugProvider) into Product.viewCount
+php bin/console app:marketing:cart-reminder                  # cron hourly: email users with an abandoned basket (opt-in, 3d cooldown)
+php bin/console app:marketing:cart-price-drop                # cron hourly: email users whose basket item's price dropped (opt-in, 3d cooldown)
+php bin/console app:marketing:wishlist-reminder               # cron hourly: email users with a stale available wishlist item (opt-in, 7d cooldown)
+php bin/console app:marketing:review-request                  # cron every 6h: ask customers to review delivered, unrated order items (opt-in, 7d cooldown)
+php bin/console app:marketing:deal-started                    # cron every 15 min: email users whose basket/wishlist product just went on deal (opt-in, 1d cooldown)
+php bin/console app:marketing:promo-code-expiring              # cron daily: email users with a personal promo code expiring soon (opt-in, 3d cooldown)
+php bin/console app:marketing:promo-code-offer                 # cron daily: email users with a newly-issued unused personal promo code (opt-in, 3d cooldown)
+php bin/console app:marketing:personalized-recommendations     # cron daily: email active users product recommendations from their order/wishlist history (opt-in, 14d cooldown)
+php bin/console app:marketing:inactivity-reminder               # cron daily: email users inactive 30+ days, with a personal promo code if they have one (opt-in, 30d cooldown)
 
 vendor/bin/phpunit                          # tests/Security/AuthorizationRegressionTest.php
 vendor/bin/phpstan analyse --memory-limit=1G  # level 5, src/ (or: composer phpstan); the default 128M crashes on a cold cache
