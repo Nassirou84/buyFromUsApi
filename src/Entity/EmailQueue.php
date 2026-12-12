@@ -53,8 +53,12 @@ class EmailQueue
     #[ORM\Column(length: 255)]
     private ?string $subject = null;
 
-    #[ORM\Column]
+    #[ORM\Column(nullable: true)]
     private ?int $templateId = null;
+
+    /** Local Twig template (e.g. "email/email_confirmation.html.twig"), used instead of templateId. */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $templatePath = null;
 
     #[ORM\Column]
     private array $templateParams = [];
@@ -149,9 +153,21 @@ class EmailQueue
         return $this->templateId;
     }
 
-    public function setTemplateId(int $templateId): static
+    public function setTemplateId(?int $templateId): static
     {
         $this->templateId = $templateId;
+
+        return $this;
+    }
+
+    public function getTemplatePath(): ?string
+    {
+        return $this->templatePath;
+    }
+
+    public function setTemplatePath(?string $templatePath): static
+    {
+        $this->templatePath = $templatePath;
 
         return $this;
     }

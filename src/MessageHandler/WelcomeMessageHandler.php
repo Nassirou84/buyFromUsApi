@@ -33,7 +33,6 @@ class WelcomeMessageHandler extends MessageHandlerParentClass
     string $contactUs,
     string $aboutUs,
     string $cokiePolicy,
-    private string $welcomeEmailTemplateId,
     private BannerRepository $bannerRepository,
   ) {
     parent::__construct(
@@ -70,29 +69,30 @@ class WelcomeMessageHandler extends MessageHandlerParentClass
       ];
     }
 
-    $emailData = [
-      'templateId' => (int) $this->welcomeEmailTemplateId,
-      'to' => [$message->email => $message->fullName],
-      'params' => [
-        'full_name' => $message->fullName,
-        'STORE_NAME' => $this->websiteName,
-        'discount_code' => $message->discountCode,
-        'discount_expiration_date' => $message->discountExpirationDate,
-        'discount_percent' => $message->discountAmount,
-        'website_url' => $this->frontendURL,
-        'STORE_TAGLINE' => $this->websiteTagline,
-        "COMPANY_ADDRESS" => $this->companyAddress,
-        'banner' => $bannerData,
-        'social_instagram' => $this->socialInstagram,
-        'social_facebook' => $this->socialFacebook,
-        'social_twitter' => $this->socialTwitter,
-        'social_tiktok' => $this->socialTikTok,
-      ],
-      'subject' => 'Bienvenue à la boutique Flot',
+    $params = [
+      'full_name' => $message->fullName,
+      'STORE_NAME' => $this->websiteName,
+      'discount_code' => $message->discountCode,
+      'discount_expiration_date' => $message->discountExpirationDate,
+      'discount_percent' => $message->discountAmount,
+      'store_url' => $this->frontendURL,
+      'STORE_TAGLINE' => $this->websiteTagline,
+      'COMPANY_ADDRESS' => $this->companyAddress,
+      'PRIVACY_URL' => $this->frontendURL . $this->privacyPolicy,
+      'TERMS_URL' => $this->frontendURL . $this->generalTerms,
+      'CONTACT_URL' => $this->frontendURL . $this->contactUs,
+      'banner' => $bannerData,
+      'social_instagram' => $this->socialInstagram,
+      'social_facebook' => $this->socialFacebook,
+      'social_twitter' => $this->socialTwitter,
+      'social_tiktok' => $this->socialTikTok,
     ];
 
-    $this->sendTemplatedEmail(
-      $emailData
+    $this->brevoMailer->sendLocalTemplateEmail(
+      $message->email,
+      'Bienvenue à la boutique Flot',
+      'email/welcome_email.html.twig',
+      ['params' => $params],
     );
   }
 }

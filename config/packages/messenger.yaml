@@ -32,6 +32,8 @@ framework:
             'App\Message\WelcomeMessage': async_default
             # Device security alert email ("This wasn't me" link)
             'App\Message\DeviceAlertMessage': async_default
+            # Password-changed confirmation email
+            'App\Message\PasswordChangedMessage': async_default
             'App\Message\NewProductAddedMessage': async_priority_high
             'App\Message\RefundNotificationMessage': async_priority_high
             # Elasticsearch product index (see ProductSearchIndexListener)

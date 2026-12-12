@@ -339,29 +339,26 @@ final class DeviceBindingTest extends WebTestCase
         self::assertResponseStatusCodeSame(201);
     }
 
-    public function testBlockLinkOnlyWorksFromATrustedDeviceAndBlocksTheDevice(): void
+    public function testBlockLinkNeedsOnlyTheEmailedTokenAndBlocksTheDevice(): void
     {
         $user = $this->createUser('block-link@test.com');
-        $trusted = $this->newKey();
-        $this->createDevice($user, $trusted, TrustedDeviceStatusEnum::TRUSTED);
         $intruderKey = $this->newKey();
         $intruder = $this->createDevice($user, $intruderKey, TrustedDeviceStatusEnum::PENDING);
         $intruder->setBlockToken(hash('sha256', 'the-emailed-token'), new \DateTimeImmutable('+1 hour'));
         $this->em->flush();
         $this->client->loginUser($user);
 
-        // From the intruder's own (untrusted) device: refused.
-        $this->signedRequest($intruderKey, 'POST', '/api/devices/block-by-link', ['token' => 'the-emailed-token']);
-        self::assertResponseStatusCodeSame(403);
-
         // Wrong token: refused.
-        $this->signedRequest($trusted, 'POST', '/api/devices/block-by-link', ['token' => 'guess']);
+        $this->signedRequest(null, 'POST', '/api/devices/block-by-link', ['token' => 'guess']);
         self::assertResponseStatusCodeSame(404);
 
-        // From a trusted device: blocked, and the link is single-use.
-        $this->signedRequest($trusted, 'POST', '/api/devices/block-by-link', ['token' => 'the-emailed-token']);
+        // No trusted device, not even a device signature: signed in and the emailed token is
+        // enough on its own to block the device.
+        $this->signedRequest(null, 'POST', '/api/devices/block-by-link', ['token' => 'the-emailed-token']);
         self::assertResponseIsSuccessful();
-        $this->signedRequest($trusted, 'POST', '/api/devices/block-by-link', ['token' => 'the-emailed-token']);
+
+        // Single-use: the same token cannot be replayed.
+        $this->signedRequest(null, 'POST', '/api/devices/block-by-link', ['token' => 'the-emailed-token']);
         self::assertResponseStatusCodeSame(404);
 
         $this->em->clear();

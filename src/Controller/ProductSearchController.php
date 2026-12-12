@@ -23,7 +23,7 @@ final class ProductSearchController extends AbstractController
      * Public (no login needed): storefront product search on Elasticsearch. Available products only.
      *
      * GET ?q=mini pc&category=&subcategory=&brand[]=&size[]=&productCondition=&minPrice=&maxPrice=&sellerChoice=true
-     *     &collection={id}&primeDelivery=true&newArrivals=true&acceptReturn=true&extendedWarranty=true&order=relevance|newest|price_asc|price_desc&page=1
+     *     &collection={slug or id}&primeDelivery=true&newArrivals=true&acceptReturn=true&extendedWarranty=true&order=relevance|newest|price_asc|price_desc&page=1
      *     &itemsPerPage=12 (max 48)
      * => {"query": "mini pc", "order": "relevance", "page": 1, "itemsPerPage": 12, "totalItems": 3,
      *     "member": [{"@id": "/api/products/5", "uid": ..., "slug", "title", "coverImage", "actualPrice", "lastPrice", ...}],
@@ -51,7 +51,7 @@ final class ProductSearchController extends AbstractController
         $criteria = ProductSearchCriteria::fromQuery($request->query->all());
         // A collection page: its products only, none when the collection is unknown or inactive.
         if (null !== $criteria->collection) {
-            $collection = $collections->find($criteria->collection);
+            $collection = $collections->findOneBySlugOrId($criteria->collection);
             $criteria = $criteria->withProductIds(
                 $collection instanceof ProductCollection && $collection->isActive()
                     ? array_values(array_filter(array_map(

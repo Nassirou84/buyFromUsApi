@@ -77,6 +77,18 @@ class DeviceTrustScheduler
     }
 
     /**
+     * A device just became trusted (waiting period elapsed, confirmed by an emailed code, or
+     * approved by another trusted device): let the customer know, with the same "This wasn't
+     * me" block link in case it was not them.
+     */
+    public function alertDeviceTrusted(TrustedDevice $device): void
+    {
+        $token = $this->issueBlockToken($device, null);
+        $this->entityManager->flush();
+        $this->dispatchAlertEmail($device, $token, DeviceAlertMessage::REASON_DEVICE_TRUSTED, null);
+    }
+
+    /**
      * Stores the hash of a fresh single-use block token on the device (replacing any older
      * link) and returns the plain token. Valid 24 hours, or until the end of the waiting
      * period if that is later.
@@ -139,6 +151,7 @@ class DeviceTrustScheduler
         }
 
         $this->entityManager->flush();
+        $this->alertDeviceTrusted($device);
 
         return true;
     }

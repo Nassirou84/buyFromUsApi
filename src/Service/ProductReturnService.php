@@ -15,6 +15,7 @@ use App\Enumeration\ProductReturnReasonEnum;
 use App\Enumeration\ProductReturnStatusEnum;
 use App\Repository\OrderItemRepository;
 use App\Repository\OrderRepository;
+use App\Repository\ProductRepository;
 use App\Repository\ProductReturnItemRepository;
 use App\Repository\ProductReturnRepository;
 use App\Service\StoreCreditService;
@@ -37,6 +38,7 @@ final class ProductReturnService
     private InventoryService $inventoryService,
     private RefundService $refundService,
     private ProductReturnRepository $productReturnRepository,
+    private ProductRepository $productRepository,
   ) {
   }
 
@@ -93,8 +95,8 @@ final class ProductReturnService
     if (!$deliveredAt) {
       throw new \InvalidArgumentException('order_not_delivered');
     }
-    // 10 days delivery return window
-    $returnWindow = (clone $deliveredAt)->modify('+10 days');
+    // 5 days delivery return window
+    $returnWindow = (clone $deliveredAt)->modify('+5 days');
     if (new \DateTime() > $returnWindow) {
       throw new \InvalidArgumentException('return_window_expired');
     }
@@ -174,6 +176,13 @@ final class ProductReturnService
 
     $this->entityManagerInterface->persist($return);
     $this->entityManagerInterface->flush();
+
+    foreach ($return->getReturnItems() as $returnItem) {
+      $product = $returnItem->getOrderItem()?->getProduct();
+      if (null !== $product) {
+        $this->productRepository->incrementReturnCount($product, (int) $returnItem->getQuantity());
+      }
+    }
 
     return $return;
   }

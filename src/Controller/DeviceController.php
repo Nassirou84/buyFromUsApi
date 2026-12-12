@@ -124,7 +124,9 @@ final class DeviceController extends AbstractController
 
     /**
      * "This wasn't me" link from the alert email (storefront page /user/security/block-device).
-     * Body: token. Blocks the device the email was about. Trusted device only.
+     * Body: token. Blocks the device the email was about. The one-time token is the
+     * authorization: no trusted device is required, only being signed in as the account it
+     * was emailed to.
      */
     #[Route('/block-by-link', name: 'block_by_link', methods: ['POST'])]
     public function blockByLink(Request $request): JsonResponse
@@ -132,7 +134,7 @@ final class DeviceController extends AbstractController
         $user = $this->denyUnlessUser();
         $body = $this->body($request);
         $token = is_string($body['token'] ?? null) ? trim($body['token']) : '';
-        $result = $this->deviceApprovalService->blockByLink($user, $request, $token);
+        $result = $this->deviceApprovalService->blockByLink($user, $token);
 
         return $this->json($result['body'], $result['status']);
     }

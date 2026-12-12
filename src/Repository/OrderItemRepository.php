@@ -18,6 +18,24 @@ class OrderItemRepository extends ServiceEntityRepository
         parent::__construct($registry, OrderItem::class);
     }
 
+    /**
+     * The most recent order line whose product unit carries this serial number (compared without case),
+     * with its product and order. Serial numbers are recorded when an order goes out for delivery.
+     */
+    public function findOneBySerialNumber(string $serialNumber): ?OrderItem
+    {
+        return $this->createQueryBuilder('oi')
+            ->addSelect('p', 'o')
+            ->innerJoin('oi.product', 'p')
+            ->leftJoin('oi.currentOrder', 'o')
+            ->andWhere('LOWER(oi.productSerialNumber) = :serial')
+            ->setParameter('serial', mb_strtolower($serialNumber))
+            ->orderBy('oi.id', 'DESC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
     //    /**
     //     * @return OrderItem[] Returns an array of OrderItem objects
     //     */

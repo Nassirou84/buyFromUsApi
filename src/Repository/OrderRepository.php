@@ -62,14 +62,18 @@ class OrderRepository extends ServiceEntityRepository
             ->getResult();
     }
 
-    public function countAwaitingDelivery(): int
+    /** Orders ready to go out that no driver has been assigned; only the priority ones with $priorityOnly. */
+    public function countAwaitingDelivery(bool $priorityOnly = false): int
     {
-        return (int) $this->awaitingDeliveryQueryBuilder()
+        $queryBuilder = $this->awaitingDeliveryQueryBuilder()
             ->andWhere('o.status = :status')
             ->setParameter('status', OrderStatusEnum::OUT_FOR_DELIVERY->value)
-            ->select('COUNT(o.id)')
-            ->getQuery()
-            ->getSingleScalarResult();
+            ->select('COUNT(o.id)');
+        if ($priorityOnly) {
+            $queryBuilder->andWhere('o.isPriority = true');
+        }
+
+        return (int) $queryBuilder->getQuery()->getSingleScalarResult();
     }
 
     private function awaitingDeliveryQueryBuilder(): \Doctrine\ORM\QueryBuilder

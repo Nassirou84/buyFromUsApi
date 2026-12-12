@@ -14,6 +14,7 @@ use App\Service\PromoCodeService;
 use App\Service\RefreshTokenCookieFactory;
 use App\Service\SettingService;
 use App\Service\TrustedDeviceService;
+use DateTime;
 use Doctrine\ORM\EntityManagerInterface;
 use Google\Client;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
@@ -190,6 +191,9 @@ class GoogleAuthenticator extends AbstractAuthenticator implements Authenticatio
          * @var User $user
          */
         $user = $token->getUser();
+
+        $user->setLastLoginAt(new DateTime());
+        $this->entityManager->flush();
 
         // Generate access token
         $accessToken = $this->jwtManager->create($user);

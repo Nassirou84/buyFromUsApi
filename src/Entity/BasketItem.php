@@ -15,6 +15,9 @@ use Symfony\Component\Serializer\Attribute\Ignore;
 #[Groups(['basket:read'])]
 class BasketItem implements \JsonSerializable
 {
+    /** How long a basket line keeps the price it was added at, before it is refreshed to the current one. */
+    private const PRICE_LOCK_DAYS = 7;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
@@ -25,6 +28,13 @@ class BasketItem implements \JsonSerializable
 
     #[ORM\Column]
     private ?float $priceAtAdd = null;
+
+    /**
+     * priceAtAdd is charged as-is until this moment; past it, getUnitPrice() falls back to the product's
+     * current price and refreshExpiredPriceLock() re-locks that new price for another PRICE_LOCK_DAYS.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?DateTime $priceLockedUntil = null;
 
     /**
      * The whole selected variant object (title, image, price, ...), as stored on the product.
@@ -99,6 +109,50 @@ class BasketItem implements \JsonSerializable
         $this->priceAtAdd = $priceAtAdd;
 
         return $this;
+    }
+
+    public function getPriceLockedUntil(): ?DateTime
+    {
+        return $this->priceLockedUntil;
+    }
+
+    public function setPriceLockedUntil(?DateTime $priceLockedUntil): static
+    {
+        $this->priceLockedUntil = $priceLockedUntil;
+
+        return $this;
+    }
+
+    /**
+     * Locks priceAtAdd (just set by the caller) in for PRICE_LOCK_DAYS from now. Called when a line is first
+     * added to the basket.
+     */
+    public function lockCurrentPrice(): static
+    {
+        $this->priceLockedUntil = (new DateTime())->modify('+' . self::PRICE_LOCK_DAYS . ' days');
+
+        return $this;
+    }
+
+    public function isPriceLocked(): bool
+    {
+        return null !== $this->priceLockedUntil && $this->priceLockedUntil > new DateTime();
+    }
+
+    /**
+     * When the lock has expired, re-prices this line at the product's current price and starts a new
+     * PRICE_LOCK_DAYS lock. Returns whether anything changed (the caller should flush when it does).
+     */
+    public function refreshExpiredPriceLock(): bool
+    {
+        if (null === $this->priceLockedUntil || $this->isPriceLocked()) {
+            return false;
+        }
+
+        $this->priceAtAdd = (float) $this->product?->getEffectivePriceForVariant($this->variant, max(1, (int) $this->quantity));
+        $this->priceLockedUntil = (new DateTime())->modify('+' . self::PRICE_LOCK_DAYS . ' days');
+
+        return true;
     }
 
     /**
@@ -206,18 +260,28 @@ class BasketItem implements \JsonSerializable
     }
 
     /**
-     * Current price of one unit, honouring the selected variant: the deal price while the product's deal is live and
-     * has enough units left for this line, else the normal price. Checkout charges it.
+     * Current price of one unit. While the price lock is active, this is priceAtAdd, frozen against both
+     * exchange-rate moves and deals; once it expires it falls back to the product's live price (the deal price
+     * while one is active and has enough units left for this line) until refreshExpiredPriceLock() re-locks it.
+     * Checkout charges it.
      */
     public function getUnitPrice(): float
     {
+        if ($this->isPriceLocked()) {
+            return (float) $this->priceAtAdd;
+        }
+
         return (float) $this->product?->getEffectivePriceForVariant($this->variant, max(1, (int) $this->quantity));
     }
 
-    /** The deal this line is priced under, null at the normal price. */
+    /** The deal this line is priced under, null at the normal price (also null while the price lock is active). */
     #[Ignore]
     public function getDealItem(): ?DealItem
     {
+        if ($this->isPriceLocked()) {
+            return null;
+        }
+
         return $this->product?->getActiveDealItem(max(1, (int) $this->quantity));
     }
 
@@ -239,8 +303,10 @@ class BasketItem implements \JsonSerializable
             'id' => $this->id,
             'createdAt' => $this->createdAt?->format(\DateTimeInterface::ATOM),
             'priceAtAdd' => $this->priceAtAdd,
-            // What checkout charges now (deal price while live); priceAtAdd is the price when it was added.
+            // What checkout charges now: priceAtAdd while priceLockedUntil hasn't passed, else the product's
+            // live price (deal price while one is active).
             'unitPrice' => null !== $this->product ? $this->getUnitPrice() : null,
+            'priceLockedUntil' => $this->priceLockedUntil?->format(\DateTimeInterface::ATOM),
             'variant' => $this->variant,
             'size' => $this->size,
             'priceDropNotifiedAt' => $this->priceDropNotifiedAt?->format(\DateTimeInterface::ATOM),

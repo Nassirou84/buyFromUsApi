@@ -5,14 +5,16 @@ declare(strict_types=1);
 namespace App\Message;
 
 /**
- * Security alert email about a device on the user's account: a new device signed in, or a
- * device's waiting period started (email confirmation / support recovery). It carries a
- * single-use "This wasn't me" link that blocks the device when opened on one of the user's
- * trusted devices. Routed to async_default; handled by DeviceAlertMessageHandler.
+ * Security alert email about a device on the user's account: a new device signed in, a
+ * device's waiting period started (email confirmation / support recovery), or a device just
+ * became trusted. It carries a single-use "This wasn't me" link that blocks the device when
+ * opened on one of the user's trusted devices. Routed to async_default; handled by
+ * DeviceAlertMessageHandler.
  */
 readonly class DeviceAlertMessage
 {
     public const REASON_NEW_DEVICE = 'new_device_sign_in';
+    public const REASON_DEVICE_TRUSTED = 'device_trusted';
 
     public function __construct(
         public int $userId,

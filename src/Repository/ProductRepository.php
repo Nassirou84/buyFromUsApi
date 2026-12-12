@@ -134,6 +134,42 @@ class ProductRepository extends ServiceEntityRepository
         return $qb->andWhere($or)->getQuery()->getSingleColumnResult();
     }
 
+    /** Counts $quantity units of $product just bought on a paid order, in one statement. */
+    public function incrementOrderCount(Product $product, int $quantity): void
+    {
+        if ($quantity < 1) {
+            return;
+        }
+        $this->getEntityManager()->getConnection()->executeStatement(
+            'UPDATE product SET order_count = order_count + :quantity WHERE id = :id',
+            ['quantity' => $quantity, 'id' => $product->getId()],
+        );
+    }
+
+    /** Counts $quantity units of $product just given back on a customer return, in one statement. */
+    public function incrementReturnCount(Product $product, int $quantity): void
+    {
+        if ($quantity < 1) {
+            return;
+        }
+        $this->getEntityManager()->getConnection()->executeStatement(
+            'UPDATE product SET return_count = return_count + :quantity WHERE id = :id',
+            ['quantity' => $quantity, 'id' => $product->getId()],
+        );
+    }
+
+    /** Counts $quantity units of $product on an order the customer just cancelled, in one statement. */
+    public function incrementCancelCount(Product $product, int $quantity): void
+    {
+        if ($quantity < 1) {
+            return;
+        }
+        $this->getEntityManager()->getConnection()->executeStatement(
+            'UPDATE product SET cancel_count = cancel_count + :quantity WHERE id = :id',
+            ['quantity' => $quantity, 'id' => $product->getId()],
+        );
+    }
+
     //    /**
     //     * @return Product[] Returns an array of Product objects
     //     */

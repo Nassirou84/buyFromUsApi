@@ -12,6 +12,8 @@ use App\Service\RateLimiterService;
 use App\Service\RefreshTokenCookieFactory;
 use App\Service\TrustedDeviceService;
 use App\Service\UserService;
+use DateTime;
+use Doctrine\ORM\EntityManagerInterface;
 use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -55,6 +57,7 @@ final class MobileAppAuthController extends AbstractController
         private TrustedDeviceService $trustedDeviceService,
         private AuthCodeService $authCodeService,
         private MessageBusInterface $messageBus,
+        private EntityManagerInterface $entityManager,
     ) {
     }
 
@@ -136,6 +139,13 @@ final class MobileAppAuthController extends AbstractController
             return $this->json(['message' => 'Invalid credentials'], 401);
         }
 
+        if ($this->trustedDeviceService->isBannedDeviceFor($request, $user->getEmail())) {
+            return $this->json([
+                'success' => false,
+                'message' => 'This device has been banned and can no longer sign in to this account.',
+            ], 403);
+        }
+
         $deviceTrusted = $this->trustedDeviceService->isTrustedForLogin($user, $request, $fingerprint);
 
         if ($user->isTwoFactor() && !$deviceTrusted) {
@@ -179,6 +189,13 @@ final class MobileAppAuthController extends AbstractController
             $this->rateLimiter->hit($rateKey, 900);
 
             return $this->json(['message' => 'Invalid or expired auth code'], 403);
+        }
+
+        if ($this->trustedDeviceService->isBannedDeviceFor($request, $user->getEmail())) {
+            return $this->json([
+                'success' => false,
+                'message' => 'This device has been banned and can no longer sign in to this account.',
+            ], 403);
         }
 
         $this->trustedDeviceService->trustAfterSecondFactor($user, $request, $fingerprint);
@@ -284,6 +301,9 @@ final class MobileAppAuthController extends AbstractController
 
     private function authenticated(Request $request, User $user, string $message, int $status = 200): JsonResponse
     {
+        $user->setLastLoginAt(new DateTime());
+        $this->entityManager->flush();
+
         return $this->refreshTokenFactory->respond($request, [
             'success' => true,
             'message' => $message,

@@ -53,8 +53,8 @@ final class ProductSearchCriteria
         public readonly bool $onDeal = false,
         /** The products of this deal campaign (its slug), for its storefront page. */
         public readonly ?string $deal = null,
-        /** The products of this collection (its id), for its storefront page. */
-        public readonly ?int $collection = null,
+        /** The products of this collection (its slug, or its id), for its storefront page. */
+        public readonly ?string $collection = null,
         /** @var list<int>|null only these product ids: the collection's, resolved by the controller (null: no restriction) */
         public readonly ?array $productIds = null,
         public readonly string $order = self::ORDER_RELEVANCE,
@@ -90,7 +90,7 @@ final class ProductSearchCriteria
             extendedWarranty: self::flag($params['extendedWarranty'] ?? null),
             onDeal: self::flag($params['onDeal'] ?? null),
             deal: self::string($params['deal'] ?? null),
-            collection: is_numeric($params['collection'] ?? null) && (int) $params['collection'] > 0 ? (int) $params['collection'] : null,
+            collection: self::collection($params['collection'] ?? null),
             order: $order,
             page: max(1, (int) (self::string($params['page'] ?? null) ?? 1)),
             itemsPerPage: min(self::MAX_ITEMS_PER_PAGE, max(1, (int) (self::string($params['itemsPerPage'] ?? null) ?? self::DEFAULT_ITEMS_PER_PAGE))),
@@ -105,6 +105,14 @@ final class ProductSearchCriteria
     public function withProductIds(array $productIds): self
     {
         return new self(...[...get_object_vars($this), 'productIds' => $productIds]);
+    }
+
+    /** A collection slug or id: lowercase letters, digits and dashes (anything else matches no collection). */
+    private static function collection(mixed $value): ?string
+    {
+        $value = mb_strtolower(self::string($value) ?? '');
+
+        return 1 === preg_match('/^[a-z0-9-]{1,160}$/', $value) ? $value : null;
     }
 
     private static function string(mixed $value): ?string

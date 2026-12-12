@@ -12,6 +12,7 @@ use App\Service\AuthCodeService;
 use App\Service\RateLimiterService;
 use App\Service\RefreshTokenCookieFactory;
 use App\Service\TrustedDeviceService;
+use DateTime;
 use Doctrine\ORM\EntityManagerInterface;
 use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
@@ -119,6 +120,13 @@ class AuthController extends AbstractController
       return $this->json(['message' => 'Invalid credentials'], 401);
     }
 
+    if ($trustedDeviceService->isBannedDeviceFor($request, $user->getEmail())) {
+      return $this->json([
+        'success' => false,
+        'message' => 'This device has been banned and can no longer sign in to this account.',
+      ], 403);
+    }
+
     // Records the signing device (pending if new) for every user, so it is known everywhere
     // in the app; with 2FA on, an untrusted device also needs the emailed code.
     $deviceTrusted = $trustedDeviceService->isTrustedForLogin($user, $request, $fingerprint);
@@ -147,6 +155,9 @@ class AuthController extends AbstractController
         ], 403);
       }
     }
+
+    $user->setLastLoginAt(new DateTime());
+    $this->entityManager->flush();
 
     $accessToken = $this->jwtManager->create($user);
     $refreshTokenString = $this->refreshTokenCookieFactory->createForUser($user);
@@ -256,9 +267,22 @@ class AuthController extends AbstractController
       return $this->json(['message' => 'Invalid or expired auth code'], 403);
     }
 
-    // The code was confirmed on this device: trust its key (or its fingerprint for old clients).
-    $trustedDeviceService->trustAfterSecondFactor($user, $request, $fingerprint);
+    // Admins are gated by the 2FA code alone: no device trust/ban check applies to them.
+    if (!in_array(User::ROLE_ADMIN, $user->getRoles(), true)) {
+      if ($trustedDeviceService->isBannedDeviceFor($request, $user->getEmail())) {
+        return $this->json([
+          'success' => false,
+          'message' => 'This device has been banned and can no longer sign in to this account.',
+        ], 403);
+      }
+
+      // The code was confirmed on this device: trust its key (or its fingerprint for old clients).
+      $trustedDeviceService->trustAfterSecondFactor($user, $request, $fingerprint);
+    }
     $authCodeService->removeAuthCode($user->getId());
+
+    $user->setLastLoginAt(new DateTime());
+    $this->entityManager->flush();
 
     $accessToken = $this->jwtManager->create($user);
     $refreshTokenString = $this->refreshTokenCookieFactory->createForUser($user);
@@ -300,6 +324,9 @@ class AuthController extends AbstractController
     }
 
     $user = $userProvider->loadUserByIdentifier($refreshToken->getUsername());
+    if (!$user instanceof User) {
+      return new JsonResponse(['error' => 'Invalid or expired refresh token'], Response::HTTP_UNAUTHORIZED);
+    }
     $newAccessToken = $jwtManager->create($user);
 
     // 1. Capture the old token string before generating the new one
@@ -314,6 +341,9 @@ class AuthController extends AbstractController
     )
       ->setParameter('oldToken', $oldTokenString)
       ->execute();
+
+    $user->setLastLoginAt(new DateTime());
+    $this->entityManager->flush();
 
     return $this->refreshTokenCookieFactory->respond($request, [
       'success' => true,

@@ -124,6 +124,7 @@ class GuestBasketService
     $basketItem->setVariant($variant);
     $basketItem->setSize($size);
     $basketItem->setPriceAtAdd((float) $product->getEffectivePriceForVariant($variant));
+    $basketItem->lockCurrentPrice();
     $basketItem->setBasket($basket);
     $basketItem->setQuantity($quantity);
     // An existing item keeps its origin; only a new line records where it came from

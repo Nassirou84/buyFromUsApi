@@ -64,6 +64,8 @@ final class AdminResetLinkMessageHandler extends MessageHandlerParentClass
             [
                 'fullName' => $message->fullName,
                 'resetUrl' => $this->adminFrontendURL . $this->resetPasswordPagePath . $message->resetToken,
+                'websiteName' => $this->websiteName,
+                'expiryMinutes' => $message->expiryMinutes,
             ],
         );
     }

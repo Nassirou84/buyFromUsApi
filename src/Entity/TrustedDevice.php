@@ -127,8 +127,8 @@ class TrustedDevice
 
     /**
      * SHA-256 of the single-use "This wasn't me" token emailed in the security alert about
-     * this device. The link only works from one of the user's trusted devices, and blocks
-     * this one (see DeviceApprovalService::blockByLink). Never serialized.
+     * this device. Blocks this device when redeemed, signed in as its owner, no trusted
+     * device required (see DeviceApprovalService::blockByLink). Never serialized.
      */
     #[ORM\Column(length: 64, nullable: true)]
     private ?string $blockTokenHash = null;

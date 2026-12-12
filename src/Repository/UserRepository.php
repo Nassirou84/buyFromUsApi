@@ -59,10 +59,19 @@ class UserRepository extends ServiceEntityRepository implements PasswordUpgrader
         $queryBuilder = $this->createQueryBuilder($alias)
             ->orderBy(sprintf('%s.id', $alias), 'DESC');
 
+        return self::excludeStaff($queryBuilder, $alias);
+    }
+
+    /**
+     * Keeps only users without a staff role on $alias (a User alias of the query), so other queries,
+     * on orders for instance, can count customers the same way the customer list does.
+     */
+    public static function excludeStaff(QueryBuilder $queryBuilder, string $alias): QueryBuilder
+    {
         foreach (self::STAFF_ROLES as $index => $role) {
             $queryBuilder
-                ->andWhere(sprintf('%s.roles NOT LIKE :role%d', $alias, $index))
-                ->setParameter('role' . $index, '%"' . $role . '"%');
+                ->andWhere(sprintf('%s.roles NOT LIKE :%s_staff_role%d', $alias, $alias, $index))
+                ->setParameter(sprintf('%s_staff_role%d', $alias, $index), '%"' . $role . '"%');
         }
 
         return $queryBuilder;

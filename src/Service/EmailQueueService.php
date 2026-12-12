@@ -21,11 +21,9 @@ class EmailQueueService
         private BrevoEmailService $brevoService,
         private LoggerInterface $logger,
         private EmailQueueRepository $emailQueueRepository,
-        private string $passwordResetTemplateId,
-        private string $emailConfirmationTemplateId,
-        private string $passwordChangedTemplateId,
         private string $websiteName,
         private string $frontendURL,
+        private string $supportEmail,
     ) {
     }
 
@@ -34,8 +32,8 @@ class EmailQueueService
         if (empty($emailData['to'])) {
             throw new InvalidArgumentException('Recipient email is required to queue an email.');
         }
-        if (empty($emailData['templateId'])) {
-            throw new InvalidArgumentException('Template ID is required to queue an email.');
+        if (empty($emailData['templateId']) && empty($emailData['templatePath'])) {
+            throw new InvalidArgumentException('Either a template ID or a local template path is required to queue an email.');
         }
         if (empty($emailData['subject'])) {
             throw new InvalidArgumentException('Email subject is required to queue an email.');
@@ -48,7 +46,8 @@ class EmailQueueService
         $emailQueue->setRecipientEmail($emailData['to']);
         $emailQueue->setRecipientName($emailData['name'] ?? '');
         $emailQueue->setSubject($emailData['subject']);
-        $emailQueue->setTemplateId($emailData['templateId']);
+        $emailQueue->setTemplateId(isset($emailData['templateId']) ? (int) $emailData['templateId'] : null);
+        $emailQueue->setTemplatePath($emailData['templatePath'] ?? null);
         $emailQueue->setTemplateParams($emailData['params'] ?? []);
         $emailQueue->setPriority($emailData['priority'] ?? EmailQueue::PRIORITY_DEFAULT);
 
@@ -105,6 +104,15 @@ class EmailQueueService
 
     private function sendEmail(EmailQueue $email): array
     {
+        if (null !== $email->getTemplatePath()) {
+            return $this->brevoService->sendLocalTemplateEmailWithResult(
+                $email->getRecipientEmail(),
+                $email->getSubject(),
+                $email->getTemplatePath(),
+                ['params' => $email->getTemplateParams()],
+            );
+        }
+
         $emailData = [
             'templateId' => $email->getTemplateId(),
             'to' => [$email->getRecipientEmail() => $email->getRecipientName()],
@@ -177,7 +185,7 @@ class EmailQueueService
         $emailQueue->setRecipientEmail($to);
         $emailQueue->setRecipientName($name);
         $emailQueue->setSubject('Confirmation de votre Email');
-        $emailQueue->setTemplateId((int) $this->emailConfirmationTemplateId);
+        $emailQueue->setTemplatePath('email/email_confirmation.html.twig');
         $emailQueue->setTemplateParams([
             'full_name' => $name,
             'website_name' => $this->websiteName,
@@ -223,18 +231,22 @@ class EmailQueueService
             throw new InvalidArgumentException('Invalid email address provided for password reset email.');
         }
 
+        // Matches email/reset_token_email.html.twig's params (see SendResetEmailMessageHandler,
+        // the actually-used reset flow). EXPIRY_MINUTES mirrors UserService::RESET_TOKEN_TTL / 60.
         $params = [
-            'full_name' => $name,
-            'reset_password_link' => $this->frontendURL . $resetLink,
-            'email' => $to,
-            'website_name' => $this->websiteName,
+            'FIRST_NAME' => $name,
+            'RESET_URL' => $this->frontendURL . $resetLink,
+            'EMAIL' => $to,
+            'STORE_NAME' => $this->websiteName,
+            'EXPIRY_MINUTES' => 15,
+            'SUPPORT_EMAIL' => $this->supportEmail,
         ];
 
         $emailQueue = new EmailQueue();
         $emailQueue->setRecipientEmail($to);
         $emailQueue->setRecipientName($name);
         $emailQueue->setSubject('Réinitialisation de votre mot de passe');
-        $emailQueue->setTemplateId((int) $this->passwordResetTemplateId);
+        $emailQueue->setTemplatePath('email/reset_token_email.html.twig');
         $emailQueue->setTemplateParams($params);
         $emailQueue->setPriority($priority);
 
@@ -287,7 +299,7 @@ class EmailQueueService
             'to' => $to,
             'name' => $name,
             'subject' => 'Confirmation de changement de mot de passe',
-            'templateId' => $this->passwordChangedTemplateId,
+            'templatePath' => 'email/password_changed.html.twig',
             'params' => $params,
             'priority' => $priority,
         ]);

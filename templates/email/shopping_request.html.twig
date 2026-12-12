@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="x-apple-disable-message-reformatting" />
   <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
-  <title>Demande de retour reçue - {{ params.RETURN_REF }}</title>
+  <title>Demande d'achat reçue - {{ params.REQUEST_REF }}</title>
   <!--[if mso]>
   <style type="text/css">
     body, table, td, a, span { font-family: Arial, Helvetica, sans-serif !important; }
@@ -85,6 +85,9 @@
       }
       .mobile-stack-gap {
         margin-bottom: 12px !important;
+      }
+      .mobile-center {
+        text-align: center !important;
       }
       .mobile-hide {
         display: none !important;
@@ -207,11 +210,11 @@
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
                   <td class="header-stack" valign="middle">
-                    <span style="font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: #2563eb; text-decoration: none;">{{ params.STORE_NAME }}</span>
+                    <img src="https://storage.googleapis.com/flotboutique/images/logo/icon-blue-1024px.png" alt="{{ params.STORE_NAME }}" width="32" height="32" style="display: block; width: 32px; height: 32px; border: 0;" />
                   </td>
                   <td class="header-right-cell" valign="middle" align="right">
-                    <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8;">Retour</div>
-                    <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ params.RETURN_REF }}</div>
+                    <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8;">Demande</div>
+                    <div style="font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 2px;">{{ params.REQUEST_REF }}</div>
                   </td>
                 </tr>
               </table>
@@ -238,16 +241,16 @@
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 8px;">
                       <tr>
                         <td style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 9999px; padding: 3px 10px; font-size: 11px; font-weight: 700; color: #047857; text-transform: uppercase; letter-spacing: 0.04em;">
-                          Demande de retour reçue
+                          Demande reçue
                         </td>
                       </tr>
                     </table>
 
                     <h1 class="headline-text" style="margin: 0 0 8px 0; font-size: 23px; font-weight: 700; letter-spacing: -0.02em; color: #0f172a; line-height: 29px; word-break: break-word;">
-                      Votre demande de retour est enregistrée, {{ params.FULL_NAME }} !
+                      Merci pour votre demande, {{ params.FULL_NAME }} !
                     </h1>
                     <p style="margin: 0; font-size: 14px; color: #475569; line-height: 22px; word-break: break-word;">
-                      Nous avons bien reçu votre demande de retour pour la commande {{ params.ORDER_REF }}. L'un de nos représentants passera récupérer vos articles <strong style="color: #0f172a;">sous 3 jours</strong>. Merci de conserver les articles en lieu sûr, dans leur état d'origine, jusqu'à la collecte.
+                      Nous avons bien reçu votre demande d'achat. Notre équipe recherche le meilleur prix pour votre article et reviendra vers vous très prochainement.
                     </p>
                   </td>
                 </tr>
@@ -261,7 +264,7 @@
                       <tr>
                         <td class="banner-stack" valign="middle" style="word-break: break-word;">
                           <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #bfdbfe;">
-                            Demande de retour enregistrée le
+                            Demande enregistrée le
                           </div>
                           <div style="font-size: 15px; font-weight: 700; color: #ffffff; margin-top: 4px;">
                             &#128197;&nbsp; {{ params.CREATED_AT }}
@@ -276,125 +279,39 @@
             </td>
           </tr>
 
-          <!-- REQUESTED ITEMS DETAILS -->
+          <!-- REQUESTED ITEM DETAILS -->
           <tr>
             <td class="mobile-padding" style="padding: 22px 30px; border-bottom: 1px solid #f1f5f9;">
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom: 12px;">
                 <tr>
                   <td>
                     <span style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8;">
-                      Articles à retourner
+                      Article demandé
                     </span>
                   </td>
                   <td align="right">
-                    <span style="font-size: 12px; color: #94a3b8;">Réf : {{ params.RETURN_REF }}</span>
+                    <span style="font-size: 12px; color: #94a3b8;">Réf : {{ params.REQUEST_REF }}</span>
                   </td>
                 </tr>
               </table>
 
-              <!-- Return Details Card -->
+              <!-- Request Details Card -->
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px;">
                 <tr>
                   <td style="padding: 16px 18px; word-break: break-word; overflow-wrap: anywhere;">
-
-                    <!-- Common return info -->
-                    <div style="font-size: 13px; color: #475569; line-height: 20px; word-break: break-word;">
-                      <strong style="color: #334155;">Commande :</strong> {{ params.ORDER_REF }}
+                    <div style="font-size: 16px; font-weight: 700; color: #0f172a; line-height: 22px; word-break: break-word;">
+                      {{ params.TITLE }}
                     </div>
-                    <div style="font-size: 13px; color: #475569; line-height: 20px; word-break: break-word;">
-                      <strong style="color: #334155;">Résolution souhaitée :</strong> {{ params.REFUND_TYPE }}
+                    <div style="font-size: 13px; color: #475569; line-height: 12px; white-space: pre-line; word-break: break-word;">
+                      {{ params.DESCRIPTION }}
                     </div>
-
-                    <!-- One block per returned item -->
-                    {% for item in params.ITEMS %}
-                    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid #e2e8f0;">
-                      <tr>
-                        <!-- Product thumbnail -->
-                        {% if item.IMAGE %}
-                        <td valign="top" width="56" class="product-thumb-cell" style="width: 56px; padding-right: 12px;">
-                          <img src="{{ item.IMAGE }}" alt="{{ item.TITLE }}" width="52" height="52" class="product-thumb-img" style="display: block; width: 52px; height: 52px; border-radius: 8px; border: 1px solid #e2e8f0; background-color: #ffffff;" />
-                        </td>
-                        {% endif %}
-
-                        <!-- Item details -->
-                        <td valign="top" style="word-break: break-word; overflow-wrap: anywhere;">
-                          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
-                            <tr>
-                              <td valign="top" style="word-break: break-word; overflow-wrap: anywhere;">
-                                <div style="font-size: 16px; font-weight: 700; color: #0f172a; line-height: 22px; word-break: break-word;">
-                                  {{ item.TITLE }}
-                                </div>
-                                {% if item.VARIANT %}
-                                <div style="margin-top: 6px;">
-                                  <span style="display: inline-block; background-color: #eef2ff; border: 1px solid #c7d2fe; border-radius: 6px; padding: 3px 9px; font-size: 12px; font-weight: 700; color: #4338ca; word-break: break-word;">
-                                    &#10003;&nbsp;{{ item.VARIANT }}
-                                  </span>
-                                </div>
-                                {% endif %}
-                              </td>
-                              <td valign="top" align="right" style="padding-left: 10px; white-space: nowrap;">
-                                <span style="display: inline-block; background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 9999px; padding: 3px 10px; font-size: 12px; font-weight: 700; color: #1d4ed8;">
-                                  Qté&nbsp;{{ item.QUANTITY }}
-                                </span>
-                              </td>
-                            </tr>
-                            <tr>
-                              <td colspan="2" style="padding-top: 6px; font-size: 13px; color: #475569; line-height: 20px; white-space: pre-line; word-break: break-word;">
-                                <strong style="color: #334155;">Motif du retour :</strong> {{ item.REASON }}
-                              </td>
-                            </tr>
-                          </table>
-                        </td>
-                      </tr>
-                    </table>
-                    {% endfor %}
-
-                    {% if params.ADDITIONAL_DETAILS %}
-                    <div style="font-size: 13px; color: #475569; line-height: 20px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #e2e8f0; white-space: pre-line; word-break: break-word;">
-                      <strong style="color: #334155;">Détails complémentaires :</strong> {{ params.ADDITIONAL_DETAILS }}
+<div style="font-size: 13px; color: #475569; line-height: 12px; white-space: pre-line; word-break: break-word;">
+                     Quantité: {{ params.QUANTITY }}
                     </div>
-                    {% endif %}
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- PICKUP & QR CODE -->
-          <tr>
-            <td class="mobile-padding" style="padding: 22px 30px; border-bottom: 1px solid #f1f5f9;">
-              <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; margin-bottom: 12px;">
-                &#128230;&nbsp; Collecte à domicile
-              </div>
-
-              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px;">
-                <!-- QR Code (generated from the return number), stacked on top -->
-                <tr>
-                  <td valign="middle" align="center" style="padding: 18px 18px 0 18px; box-sizing: border-box;">
-                    <img src="{{ params.CODE_QR }}" alt="QR code {{ params.RETURN_REF }}" width="120" height="120" style="display: block; width: 120px; height: 120px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px;" />
-                    <div style="font-size: 11px; font-weight: 700; color: #334155; margin-top: 10px; word-break: break-word;">
-                      {{ params.RETURN_REF }}
+</div>
+<div style="font-size: 13px; color: #475569; line-height: 12px; white-space: pre-line; word-break: break-word;">
+                      Méthode de contact: {{ params.PREFERRED_CONTACT }}
                     </div>
-                  </td>
-                </tr>
-
-                <!-- Pickup instructions, below the QR code -->
-                <tr>
-                  <td valign="top" style="padding: 16px 18px 18px 18px; word-break: break-word;">
-                    <div style="font-size: 15px; font-weight: 700; color: #0f172a; margin-bottom: 6px;">
-                      Un représentant passe récupérer vos articles
-                    </div>
-                    <p style="margin: 0 0 10px 0; font-size: 13px; color: #475569; line-height: 20px; word-break: break-word;">
-                      L'un de nos représentants se présentera à votre adresse <strong style="color: #0f172a;">dans un délai de 3 jours</strong> pour collecter les articles. Présentez-lui ce QR code (ou le numéro de retour ci-dessus) au moment de la collecte.
-                    </p>
-                    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
-                      <tr>
-                        <td width="22" valign="top" style="font-size: 14px; line-height: 20px; padding-right: 6px;">&#9888;&#65039;</td>
-                        <td valign="top" style="font-size: 13px; font-weight: 600; color: #b45309; line-height: 20px; word-break: break-word;">
-                          Conservez les articles en lieu sûr, dans leur emballage et leur état d'origine, jusqu'au passage du représentant.
-                        </td>
-                      </tr>
-                    </table>
                   </td>
                 </tr>
               </table>
@@ -418,22 +335,20 @@
                       {{ params.FULL_NAME }}
                     </div>
                     <div style="font-size: 13px; color: #475569; line-height: 20px; word-break: break-word;">
-                      {{ params.EMAIL }}
+                      {{ params.EMAIL }}<br />
+                      {{ params.PHONE }}
                     </div>
                   </td>
 
                   <td width="4%" class="mobile-hide" style="font-size:0; line-height:0;">&nbsp;</td>
 
-                  <!-- Return Status Card -->
+                  <!-- Address Card -->
                   <td class="mobile-stack" width="48%" valign="top" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; box-sizing: border-box; word-break: break-word;">
                     <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; margin-bottom: 8px;">
-                      &#128260;&nbsp; Statut du retour
-                    </div>
-                    <div style="font-size: 14px; font-weight: 700; color: #b45309; margin-bottom: 4px;">
-                      {{ params.STATUS }}
+                      &#128205;&nbsp; Adresse de livraison
                     </div>
                     <div style="font-size: 13px; color: #475569; line-height: 20px; word-break: break-word;">
-                      Gardez les articles prêts pour la collecte par notre représentant.
+                      {{ params.ADDRESS }}
                     </div>
                   </td>
                 </tr>
@@ -449,10 +364,10 @@
                   <td class="mobile-stack mobile-stack-gap" width="33.33%" valign="top" style="padding-right: 10px;">
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                       <tr>
-                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#128221;</td>
+                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#128269;</td>
                         <td valign="top" style="word-break: break-word;">
-                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Examen de la demande</div>
-                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Nous vérifions votre demande de retour sous 48 h</div>
+                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Recherche du produit</div>
+                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Nous localisons votre article chez nos fournisseurs</div>
                         </td>
                       </tr>
                     </table>
@@ -460,10 +375,10 @@
                   <td class="mobile-stack mobile-stack-gap" width="33.33%" valign="top" style="padding-right: 10px;">
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                       <tr>
-                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#128667;</td>
+                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#128176;</td>
                         <td valign="top" style="word-break: break-word;">
-                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Collecte à domicile</div>
-                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Un représentant récupère les articles sous 3 jours</div>
+                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Devis personnalisé</div>
+                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Nous vous proposons le meilleur prix disponible</div>
                         </td>
                       </tr>
                     </table>
@@ -471,10 +386,10 @@
                   <td class="mobile-stack" width="33.33%" valign="top">
                     <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                       <tr>
-                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#128176;</td>
+                        <td width="26" valign="top" style="font-size: 18px; line-height: 1; padding-right: 8px;">&#127911;</td>
                         <td valign="top" style="word-break: break-word;">
-                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">{{ params.REFUND_TYPE }}</div>
-                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Traité dès réception et contrôle de l'article</div>
+                          <div style="font-size: 12px; font-weight: 700; color: #0f172a;">Suivi dédié</div>
+                          <div style="font-size: 11px; color: #64748b; margin-top: 2px;">Un conseiller vous accompagne jusqu'à la commande</div>
                         </td>
                       </tr>
                     </table>
@@ -488,11 +403,22 @@
           <tr>
             <td class="mobile-padding" style="padding: 26px 30px; text-align: center; background-color: #ffffff;">
               <h3 style="margin: 0 0 6px 0; font-size: 15px; font-weight: 700; color: #0f172a;">
-                Une question sur votre retour ?
+                Une question sur votre demande ?
               </h3>
               <p style="margin: 0 auto 16px auto; max-width: 460px; font-size: 12px; color: #64748b; line-height: 18px; word-break: break-word;">
-                Merci de ne pas répondre à cet e-mail : il est envoyé depuis une adresse non surveillée. Pour toute question, consultez notre <a href="{{ params.HELP_URL }}" style="color: #2563eb; font-weight: 600; text-decoration: underline;">centre d'aide en ligne</a> ou contactez notre équipe, qui vous répond en moins de 2 heures ouvrées.
+                N'hésitez pas à consulter notre <a href="{{ params.HELP_URL }}" style="color: #2563eb; font-weight: 600; text-decoration: underline;">centre d'aide en ligne</a>. Notre équipe vous répond en moins de 2 heures ouvrées.
               </p>
+
+              <!-- Action Buttons Table (Smoothly stacks full-width on mobile to avoid left scroll) -->
+              <table role="presentation" class="action-btn-table" align="center" border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto;">
+                <tr>
+                  <td class="action-btn-cell" style="padding: 0 4px;">
+                    <a href="{{ params.REQUEST_URL }}" class="action-btn" target="_blank" style="display: inline-block; padding: 9px 16px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12px; font-weight: 600; color: #334155; text-decoration: none; background-color: #ffffff; white-space: nowrap;">
+                      Voir ma demande
+                    </a>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
 
@@ -502,7 +428,7 @@
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
                   <td class="footer-stack" valign="top" style="word-break: break-word;">
-                    <span style="font-size: 16px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">{{ params.STORE_NAME }}</span>
+                    <img src="https://storage.googleapis.com/flotboutique/images/logo/icon-blue-1024px.png" alt="{{ params.STORE_NAME }}" width="28" height="28" style="display: block; width: 28px; height: 28px; border: 0;" />
                     <p style="margin: 4px 0 0 0; color: #64748b; font-size: 11px; line-height: 16px;">
                       {{ params.STORE_TAGLINE }}
                     </p>
@@ -562,7 +488,7 @@
                           &copy; 2024 {{ params.STORE_NAME }} Inc. {{ params.COMPANY_ADDRESS }}.
                         </td>
                         <td class="footer-stack" align="right" style="color: #64748b; font-size: 11px; line-height: 18px; word-break: break-word;">
-                          Vous recevez cet e-mail transactionnel suite à votre demande de retour sur flotboutique.com.
+                          Vous recevez cet e-mail transactionnel suite à votre achat sur flotboutique.com.
                         </td>
                       </tr>
                     </table>

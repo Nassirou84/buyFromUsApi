@@ -207,9 +207,11 @@ final class ProductSearchServiceTest extends TestCase
     public function testACollectionPageIsLimitedToItsProducts(): void
     {
         $criteria = ProductSearchCriteria::fromQuery(['collection' => '7']);
-        self::assertSame(7, $criteria->collection);
+        self::assertSame('7', $criteria->collection);
         self::assertNull($criteria->productIds, 'resolved by the controller');
-        self::assertNull(ProductSearchCriteria::fromQuery(['collection' => 'abc'])->collection);
+        // Or its slug.
+        self::assertSame('idees-cadeaux', ProductSearchCriteria::fromQuery(['collection' => 'Idees-Cadeaux'])->collection);
+        self::assertNull(ProductSearchCriteria::fromQuery(['collection' => 'a b/c'])->collection);
 
         $body = ProductSearchService::buildQuery($criteria->withProductIds([3, 5]), 0, 12);
         self::assertSame([['term' => ['isAvailable' => true]], ['terms' => ['id' => [3, 5]]]], $body['query']['bool']['filter']);

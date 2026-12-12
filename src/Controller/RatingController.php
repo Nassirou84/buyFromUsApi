@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Entity\Rating;
 use App\Entity\User;
 use App\Service\RatingService;
+use App\Service\RatingSummaryService;
 use DomainException;
 use InvalidArgumentException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -179,7 +180,7 @@ final class RatingController extends AbstractController
      */
     #[Route('/api/admin/ratings/{uid}/live', name: 'app_admin_rating_live', methods: ['PATCH'])]
     #[IsGranted('ROLE_ADMIN')]
-    public function setLive(string $uid, Request $request, RatingService $ratingService): JsonResponse
+    public function setLive(string $uid, Request $request, RatingService $ratingService, RatingSummaryService $summaryService): JsonResponse
     {
         $isLive = true;
         if ('' !== $request->getContent()) {
@@ -201,6 +202,8 @@ final class RatingController extends AbstractController
         } catch (InvalidArgumentException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
         }
+        // The admin summary counts pending and live ratings: refresh it now rather than after its five minutes.
+        $summaryService->invalidate();
 
         return $this->json($this->describe($rating));
     }

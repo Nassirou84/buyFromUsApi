@@ -14,22 +14,28 @@ use App\Entity\Payment;
 use App\Entity\Product;
 use App\Entity\User;
 use App\Enumeration\OrderStatusEnum;
+use App\Message\DriverDeliveryScheduledMessage;
+use App\Message\OrderCancelledMessage;
 use App\Message\OrderConfirmationMessage;
+use App\Message\OrderDeliveryScheduledMessage;
+use App\Message\OrderShippedMessage;
 use App\Repository\OrderRepository;
+use App\Repository\ProductRepository;
 use App\Repository\UserRepository;
 use App\Service\GcsUploaderService;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Exception;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Workflow\Registry as WorkflowRegistry;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
+use Throwable;
 
 final class OrderService
 {
-
     public function __construct(
         private EntityManagerInterface $entityManager,
         private TokenStorageInterface $tokenService,
@@ -47,6 +53,8 @@ final class OrderService
         private CacheInterface $cache,
         private StoreCreditService $storeCreditService,
         private DealService $dealService,
+        private ProductRepository $productRepository,
+        private LoggerInterface $logger,
     ) {
     }
 
@@ -78,6 +86,35 @@ final class OrderService
             throw new Exception('not_authorized_to_cancel_order');
         }
 
+        $this->applyCancellation($order);
+
+        try {
+            $this->sendOrderCancelledMessage($order, null);
+        } catch (Throwable $e) {
+            $this->logger->error('Order {uid} cancelled, but the cancellation email failed: {message}', [
+                'uid' => $order->getUid(),
+                'message' => $e->getMessage(),
+                'exception' => $e,
+            ]);
+        }
+
+        return $order;
+    }
+
+    /** Whether the order workflow still allows cancelling the order (checked before any refund). */
+    public function canCancel(Order $order): bool
+    {
+        return $this->workflowRegistry->get($order, 'order')->can($order, 'cancel_order');
+    }
+
+    /**
+     * Applies the "cancel_order" workflow transition and the stock-side bookkeeping (cancel
+     * count per product). Public so OrderCancellationService (the admin cancel-with-refund/
+     * credit flow) can reuse it without OrderService depending on RefundService, which would
+     * create a circular service reference (RefundService -> PaystackService -> OrderService).
+     */
+    public function applyCancellation(Order $order): void
+    {
         $workflow = $this->workflowRegistry->get($order, 'order');
         if (!$workflow->can($order, 'cancel_order')) {
             throw new Exception('order_cannot_be_cancelled');
@@ -87,7 +124,37 @@ final class OrderService
         $this->entityManager->persist($order);
         $this->entityManager->flush();
 
-        return $order;
+        foreach ($order->getProducts() as $orderItem) {
+            $product = $orderItem->getProduct();
+            if (null !== $product) {
+                $this->productRepository->incrementCancelCount($product, (int) $orderItem->getQuantity());
+            }
+        }
+    }
+
+    /** Public for the same reason as applyCancellation() above. */
+    public function sendOrderCancelledMessage(Order $order, ?string $refundInfo): void
+    {
+        $items = [];
+        foreach ($order->getProducts() as $item) {
+            $product = $item->getProduct();
+            $items[] = [
+                'IMAGE' => $this->resolveItemImageUrl($product, $item->getVariant()),
+                'TITLE' => $product?->getTitle(),
+                'QUANTITY' => $item->getQuantity(),
+            ];
+        }
+
+        $this->messageBusInterface->dispatch(
+            new OrderCancelledMessage(
+                $order->getUid(),
+                $order->getEmail(),
+                $order->getFullName(),
+                (new \DateTime())->format('d-m-Y'),
+                $refundInfo,
+                $items,
+            )
+        );
     }
 
     public function placeNewOrder(
@@ -411,11 +478,16 @@ final class OrderService
             $order->setIsPaidSuccessfully(true);
             $this->entityManager->persist($order);
             $this->entityManager->flush();
-            // Paid once: the units bought at a deal price now count against its quantity limit.
+            // Paid once: the units bought at a deal price now count against its quantity limit,
+            // and each ordered product's orderCount counts the units just bought.
             foreach ($order->getProducts() as $orderItem) {
                 $dealItem = $orderItem->getDealItem();
                 if (null !== $dealItem) {
                     $this->dealService->recordSale($dealItem, (int) $orderItem->getQuantity());
+                }
+                $product = $orderItem->getProduct();
+                if (null !== $product) {
+                    $this->productRepository->incrementOrderCount($product, (int) $orderItem->getQuantity());
                 }
             }
         }
@@ -801,10 +873,42 @@ final class OrderService
             $this->entityManager->persist($orderProcessed);
             $this->entityManager->flush();
 
+            $this->sendOrderShippedMessage($order, $orderProcessed);
+
             return $orderProcessed;
         } else {
             throw new \LogicException('order_cannot_be_marked_in_transit');
         }
+    }
+
+    /**
+     * Dispatches the "order shipped" email once the order has left the facility, with just
+     * enough to recognise the order (reference, items): no carrier, tracking number, address
+     * or payment details, the customer tracks it with their order number instead.
+     */
+    private function sendOrderShippedMessage(Order $order, OrderProcessed $orderProcessed): void
+    {
+        $items = [];
+        foreach ($order->getProducts() as $item) {
+            $product = $item->getProduct();
+            $items[] = [
+                'IMAGE' => $this->resolveItemImageUrl($product, $item->getVariant()),
+                'TITLE' => $product?->getTitle(),
+                'VARIANT' => $item->getVariantAndSizeLabel(),
+                'QUANTITY' => $item->getQuantity(),
+            ];
+        }
+
+        $this->messageBusInterface->dispatch(
+            new OrderShippedMessage(
+                $order->getUid(),
+                $order->getEmail(),
+                $order->getFullName(),
+                (string) $orderProcessed->getShippedFromUsaAt()?->format('d-m-Y'),
+                (string) $order->getEstimatedDeliveryAt()?->format('d-m-Y'),
+                $items,
+            )
+        );
     }
 
     /**
@@ -1033,9 +1137,10 @@ final class OrderService
         return ['yesterdayOrders' => $yesterdayOrdersCount, 'priorityOrdersAwaiting' => $priorityOrdersAwaitingCount, 'ordersInTransit' => $ordersInTransitCount, 'ordersAwaitingDelivery' => $ordersAwaitingDeliveryCount, 'lifetimeOrders' => $lifetimeOrders, 'dayBeforeYesterdayOrders' => $dayBeforeYesterdayOrdersCount, 'lifetimeDeliveredOrders' => $lifetimeDeliveredOrders, 'yesterdayDeliveredOrders' => $yesterdayDeliveredOrders, 'newPlacedOrders' => $newPlacedOrdersCount];
     }
 
-    public function batchAssignDelivery(array $orders, User $deliveryPerson): int
+    public function batchAssignDelivery(array $orders, User $deliveryPerson, \DateTime $scheduledDeliveryAt): int
     {
         $processed = 0;
+        $assigned = [];
         foreach ($orders as $orderData) {
             $order = $this->orderRepository->findOneBy(['uid' => $orderData['uid']]);
             if ($order && $order->getStatus() === OrderStatusEnum::OUT_FOR_DELIVERY->value) {
@@ -1046,13 +1151,58 @@ final class OrderService
                 $orderAssign->setIsStarted(false);
                 $orderAssign->setIsCompleted(false);
                 $orderAssign->setDeliveryPin((string) $pin);
+                $orderAssign->setScheduledFor($scheduledDeliveryAt);
 
                 $this->entityManager->persist($orderAssign);
                 $this->entityManager->persist($order);
+                $assigned[] = ['order' => $order, 'pin' => (string) $pin];
                 $processed++;
             }
         }
         $this->entityManager->flush();
+
+        foreach ($assigned as $entry) {
+            $this->sendOrderDeliveryScheduledMessage($entry['order'], $entry['pin'], $scheduledDeliveryAt);
+        }
+
+        if ($processed > 0) {
+            $this->messageBusInterface->dispatch(new DriverDeliveryScheduledMessage(
+                $deliveryPerson->getEmail(),
+                $deliveryPerson->getFullName(),
+                $processed,
+                $scheduledDeliveryAt->format('d-m-Y'),
+            ));
+        }
+
         return $processed;
+    }
+
+    /**
+     * Dispatches the "delivery scheduled" email once an order is handed to a driver, with the
+     * scheduled date and the delivery pin the driver will ask for before handing the order over.
+     */
+    private function sendOrderDeliveryScheduledMessage(Order $order, string $pin, \DateTime $scheduledDeliveryAt): void
+    {
+        $items = [];
+        foreach ($order->getProducts() as $item) {
+            $product = $item->getProduct();
+            $items[] = [
+                'IMAGE' => $this->resolveItemImageUrl($product, $item->getVariant()),
+                'TITLE' => $product?->getTitle(),
+                'VARIANT' => $item->getVariantAndSizeLabel(),
+                'QUANTITY' => $item->getQuantity(),
+            ];
+        }
+
+        $this->messageBusInterface->dispatch(
+            new OrderDeliveryScheduledMessage(
+                $order->getUid(),
+                $order->getEmail(),
+                $order->getFullName(),
+                $scheduledDeliveryAt->format('d-m-Y'),
+                $pin,
+                $items,
+            )
+        );
     }
 }

@@ -15,6 +15,7 @@ use App\Filter\ProductPriceRangeFilter;
 use App\Repository\ProductRepository;
 use App\Service\KeywordNormalizer;
 use App\Service\PriceCalculator;
+use App\State\ProductBySlugProvider;
 use App\State\ProductStateProcessor;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
@@ -32,6 +33,7 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
             paginationEnabled: false,
             normalizationContext: ['groups' => ['product:read', 'product:read:details']],
             filters: ['products.search_filter'],
+            provider: ProductBySlugProvider::class,
         ),
         new \ApiPlatform\Metadata\Get(),
         new GetCollection(
@@ -167,6 +169,39 @@ class Product
     #[Assert\Length(max: 255)]
     #[Assert\Regex(pattern: '/^[a-z0-9]+(?:-[a-z0-9]+)*$/', message: 'The slug may only contain lowercase letters, digits and hyphens.')]
     private ?string $slug = null;
+
+    /**
+     * Number of times this product's page was fetched by slug. Bumped in Redis on every fetch
+     * (ProductViewService::recordView()) and flushed here by the app:product-views:sync cron job,
+     * not on every request, to keep the product page read-heavy and DB-write-free.
+     */
+    #[ORM\Column]
+    #[Groups(['product:read:details'])]
+    private int $viewCount = 0;
+
+    /**
+     * Units of this product bought on a successfully paid order. Bumped by one UPDATE per
+     * product in OrderService::confirmOrderAsPaid(), outside the ORM like the counters above.
+     */
+    #[ORM\Column]
+    #[Groups(['product:read:details'])]
+    private int $orderCount = 0;
+
+    /**
+     * Units of this product given back on a customer-initiated return. Bumped in
+     * ProductReturnService::initiateReturn() once the return is persisted.
+     */
+    #[ORM\Column]
+    #[Groups(['product:read:details'])]
+    private int $returnCount = 0;
+
+    /**
+     * Units of this product on an order the customer cancelled. Bumped in
+     * OrderService::cancelOrder() once the cancellation workflow transition is applied.
+     */
+    #[ORM\Column]
+    #[Groups(['product:read:details'])]
+    private int $cancelCount = 0;
 
     #[ORM\ManyToOne(inversedBy: 'products')]
     #[Groups(['product:read:details'])]
@@ -320,6 +355,7 @@ class Product
     public function __construct(
     ) {
         $this->createdAt = new \DateTime();
+        $this->viewCount = 0;
         $this->photos = new ArrayCollection();
         $this->lastScrappingAt = null;
         $this->updatedAt = new \DateTime();
@@ -553,18 +589,63 @@ class Product
         return $this;
     }
 
+    public function getViewCount(): int
+    {
+        return $this->viewCount;
+    }
+
+    public function setViewCount(int $viewCount): static
+    {
+        $this->viewCount = $viewCount;
+
+        return $this;
+    }
+
+    public function getOrderCount(): int
+    {
+        return $this->orderCount;
+    }
+
+    public function setOrderCount(int $orderCount): static
+    {
+        $this->orderCount = $orderCount;
+
+        return $this;
+    }
+
+    public function getReturnCount(): int
+    {
+        return $this->returnCount;
+    }
+
+    public function setReturnCount(int $returnCount): static
+    {
+        $this->returnCount = $returnCount;
+
+        return $this;
+    }
+
+    public function getCancelCount(): int
+    {
+        return $this->cancelCount;
+    }
+
+    public function setCancelCount(int $cancelCount): static
+    {
+        $this->cancelCount = $cancelCount;
+
+        return $this;
+    }
+
     #[Groups(['product:read', 'product:read:details', 'order:read', 'basket:read', 'wishlist:read', 'product_return:read'])]
     public function getActualPrice(): ?float
     {
-        return PriceCalculator::calculate($this->usdPrice);
+        return null !== $this->fullPrice ? PriceCalculator::calculate($this->fullPrice) : null;
     }
 
     /**
      * The previous ("was") price converted like getActualPrice(), so the front end can show the difference with it.
-     * latestPrice sits slightly above fullPrice, so it is scaled with the same multiplier as the variants
-     * (getActualPrice() / fullPrice): lastPrice exceeds getActualPrice() by the same ratio as latestPrice exceeds
-     * fullPrice, with no second margin or tax stacked on top. Falls back to the getActualPrice() formula when
-     * fullPrice is unusable. Null when there is no latestPrice.
+     * Null when there is no latestPrice.
      */
     #[Groups(['product:read', 'product:read:details', 'basket:read', 'wishlist:read'])]
     public function getLastPrice(): ?float
@@ -573,29 +654,12 @@ class Product
             return null;
         }
 
-        $multiplier = $this->getRetailMultiplier();
-
-        return null !== $multiplier
-            ? round($this->latestPrice * $multiplier)
-            : PriceCalculator::calculate($this->latestPrice);
+        return PriceCalculator::calculate($this->latestPrice);
     }
 
     /**
-     * Factor turning a fullPrice-based amount into a displayed retail price (getActualPrice() / fullPrice),
-     * or null when fullPrice or usdPrice are unusable.
-     */
-    private function getRetailMultiplier(): ?float
-    {
-        return null !== $this->fullPrice && $this->fullPrice > 0 && null !== $this->usdPrice
-            ? $this->getActualPrice() / $this->fullPrice
-            : null;
-    }
-
-    /**
-     * Variants with their retail "price" converted with the same effective multiplier as the product's own
-     * retail price (getActualPrice() / fullPrice), so a variant priced at fullPrice shows exactly getActualPrice()
-     * and no extra margin or tax is stacked on top. Falls back to the getActualPrice() formula when fullPrice is unusable.
-     * Kept separate from "variants" so the raw values can be edited and saved back untouched.
+     * Variants with their retail "price" converted like getActualPrice(). Kept separate from "variants" so the
+     * raw values can be edited and saved back untouched.
      *
      * Each variant also gets a "previousPrice" (its was-price): the variant's actualPrice scaled by the
      * product's own markdown (getLastPrice() / getActualPrice()), so every variant shows the same
@@ -610,7 +674,6 @@ class Product
             return null;
         }
 
-        $multiplier = $this->getRetailMultiplier();
         $deal = $this->getActiveDealItem();
 
         // Main item's markdown, e.g. 1.25 when it was 25% more expensive. Null when there is none.
@@ -620,7 +683,7 @@ class Product
             ? $lastPrice / $actualPrice
             : null;
 
-        return array_map(static function (mixed $variant) use ($multiplier, $markdown, $deal): mixed {
+        return array_map(static function (mixed $variant) use ($markdown, $deal): mixed {
             if (!is_array($variant)) {
                 return $variant;
             }
@@ -630,13 +693,9 @@ class Product
                 // Take the first amount only ("$1,299.99", "USD 19.99 - 29.99"), never glue several numbers together.
                 $price = preg_match('/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+/', $price, $matches) ? str_replace(',', '', $matches[0]) : null;
             }
-            if (!is_numeric($price) || (float) $price <= 0) {
-                $variant['actualPrice'] = null;
-            } else {
-                $variant['actualPrice'] = null !== $multiplier
-                    ? round((float) $price * $multiplier)
-                    : PriceCalculator::calculate((float) $price);
-            }
+            $variant['actualPrice'] = is_numeric($price) && (float) $price > 0
+                ? PriceCalculator::calculate((float) $price)
+                : null;
 
             $variant['previousPrice'] = null !== $markdown && null !== $variant['actualPrice']
                 ? round($variant['actualPrice'] * $markdown)
@@ -948,7 +1007,7 @@ class Product
     }
 
     /**
-     * Flot Care: used products are only covered by the 10-day return, never by the extended warranty.
+     * Flot Care: used products are only covered by the 5-day return, never by the extended warranty.
      */
     #[Assert\Callback]
     public function validateExtendedWarranty(ExecutionContextInterface $context): void

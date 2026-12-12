@@ -220,6 +220,24 @@ class PromoCodeService
     return $promoCode;
   }
 
+  /**
+   * Flips isActive to false on every promo code whose expiresAt has passed. Checkout already
+   * refuses an expired code regardless of isActive (checkPromoCode), so this only keeps the
+   * isActive flag and the admin list matching reality; meant to run from cron in the background.
+   */
+  public function deactivateExpired(): int
+  {
+    $expired = $this->promoCodeRepository->findExpiredActive();
+    foreach ($expired as $promoCode) {
+      $promoCode->setIsActive(false);
+    }
+    if ([] !== $expired) {
+      $this->entityManagerInterface->flush();
+    }
+
+    return count($expired);
+  }
+
   public function getOrderPromoCode(Order $order): ?PromoCode
   {
     $promoCode = $order->getPromoCode();
