@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\Wishlist;
+use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -16,6 +17,24 @@ class WishlistRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Wishlist::class);
+    }
+
+    /**
+     * Wishlist rows added before the given cutoff whose product is still available, for the wishlist
+     * reminder marketing email (app:marketing:wishlist-reminder).
+     *
+     * @return list<Wishlist>
+     */
+    public function findStaleSince(DateTimeInterface $before): array
+    {
+        return $this->createQueryBuilder('w')
+            ->join('w.product', 'p')
+            ->andWhere('w.createdAt <= :before')
+            ->andWhere('p.isAvailable = true')
+            ->setParameter('before', $before)
+            ->getQuery()
+            ->getResult()
+        ;
     }
 
     //    /**
