@@ -2,8 +2,10 @@
 
 namespace App\Repository;
 
+use App\Entity\Order;
 use App\Entity\Product;
 use App\Entity\Rating;
+use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -89,6 +91,27 @@ class RatingRepository extends ServiceEntityRepository
             ->setParameter('product', $product)
             ->getQuery()
             ->getSingleScalarResult();
+    }
+
+    /**
+     * Whether the customer already rated this product for this order (review-request command: items
+     * already rated are left out of the reminder).
+     */
+    public function isRatedByCustomer(Order $order, Product $product, User $ratedBy): bool
+    {
+        $result = $this->createQueryBuilder('r')
+            ->select('r.id')
+            ->andWhere('r.currentOrder = :order')
+            ->andWhere('r.product = :product')
+            ->andWhere('r.ratedBy = :ratedBy')
+            ->setParameter('order', $order)
+            ->setParameter('product', $product)
+            ->setParameter('ratedBy', $ratedBy)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return null !== $result;
     }
 
     //    /**

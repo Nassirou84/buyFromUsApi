@@ -7,6 +7,7 @@ namespace App\Repository;
 use App\Entity\Order;
 use App\Entity\User;
 use App\Enumeration\OrderStatusEnum;
+use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -83,6 +84,24 @@ class OrderRepository extends ServiceEntityRepository
             ->andWhere('o.status = :status')
             ->andWhere('ad.id IS NULL')
             ->setParameter('status', OrderStatusEnum::OUT_FOR_DELIVERY->value);
+    }
+
+    /**
+     * Orders delivered at or before the given date (e.g. "now() - 5 days" for the review-request command).
+     *
+     * @return list<Order>
+     */
+    public function findDeliveredBefore(DateTimeInterface $before): array
+    {
+        /** @var list<Order> $orders */
+        $orders = $this->createQueryBuilder('o')
+            ->andWhere('o.deliveredAt IS NOT NULL')
+            ->andWhere('o.deliveredAt <= :before')
+            ->setParameter('before', $before)
+            ->getQuery()
+            ->getResult();
+
+        return $orders;
     }
 
     //    /**

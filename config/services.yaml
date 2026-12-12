@@ -341,6 +341,10 @@ services:
             $websiteName: '%env(WEBSITE_NAME)%'
             $supportEmail: '%env(SUPPORT_EMAIL)%'
 
+    App\Command\ReviewRequestCommand:
+        arguments:
+            $frontendURL: '%env(FRONTEND_URL)%'
+
     App\Service\RabbitMqMessengerService:
         arguments:
             $host: '%env(RABBITMQ_HOST)%'
