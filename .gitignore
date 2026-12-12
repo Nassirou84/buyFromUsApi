@@ -37,3 +37,6 @@ phpstan.neon
 
 /vendor.nosync/
 /var.nosync/
+
+# Scratch workspace for subagent-driven-development runs (ledgers, briefs, reports) — never committed.
+/.superpowers/
