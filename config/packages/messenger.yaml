@@ -48,6 +48,7 @@ framework:
             'App\Message\ReviewRequestMessage': async_priority_low
             'App\Message\PersonalizedRecommendationsMessage': async_priority_low
             'App\Message\InactivityReminderMessage': async_priority_low
+            'App\Message\DealStartedMessage': async_priority_low
 
 # when@test:
 #    framework:

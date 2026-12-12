@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\BasketItem;
+use App\Entity\Product;
+use App\Entity\User;
 use DateTime;
 use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -80,6 +82,26 @@ class BasketItemRepository extends ServiceEntityRepository
             ->andWhere('b.user IS NOT NULL')
             ->andWhere('p.latestPrice IS NOT NULL AND p.latestPrice < bi.priceAtAdd')
             ->andWhere('bi.priceDropNotifiedAt <= bi.createdAt')
+            ->getQuery()
+            ->getResult()
+        ;
+    }
+
+    /**
+     * Users (with a real account, not a guest basket) who currently have $product in their basket, for the
+     * deal-started marketing email (app:marketing:deal-started).
+     *
+     * @return list<User>
+     */
+    public function findUsersWithProductInBasket(Product $product): array
+    {
+        return $this->getEntityManager()->createQueryBuilder()
+            ->select('DISTINCT u')
+            ->from(User::class, 'u')
+            ->join('u.basket', 'b')
+            ->join('b.basketItems', 'bi')
+            ->andWhere('bi.product = :product')
+            ->setParameter('product', $product)
             ->getQuery()
             ->getResult()
         ;

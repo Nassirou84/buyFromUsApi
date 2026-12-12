@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repository;
 
+use App\Entity\Product;
 use App\Entity\User;
 use App\Entity\Wishlist;
 use DateTimeInterface;
@@ -51,6 +52,25 @@ class WishlistRepository extends ServiceEntityRepository
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult()
+        ;
+    }
+
+    /**
+     * Users who currently have $product in their wishlist, for the deal-started marketing email
+     * (app:marketing:deal-started).
+     *
+     * @return list<User>
+     */
+    public function findUsersWithProduct(Product $product): array
+    {
+        return $this->getEntityManager()->createQueryBuilder()
+            ->select('DISTINCT u')
+            ->from(User::class, 'u')
+            ->join('u.wishlists', 'w')
+            ->andWhere('w.product = :product')
+            ->setParameter('product', $product)
+            ->getQuery()
+            ->getResult()
         ;
     }
 

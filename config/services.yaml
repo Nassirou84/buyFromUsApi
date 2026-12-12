@@ -345,6 +345,10 @@ services:
         arguments:
             $frontendURL: '%env(FRONTEND_URL)%'
 
+    App\Command\DealStartedCommand:
+        arguments:
+            $frontendURL: '%env(FRONTEND_URL)%'
+
     App\Service\RabbitMqMessengerService:
         arguments:
             $host: '%env(RABBITMQ_HOST)%'
