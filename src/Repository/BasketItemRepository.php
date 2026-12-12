@@ -6,6 +6,7 @@ namespace App\Repository;
 
 use App\Entity\BasketItem;
 use DateTime;
+use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -33,6 +34,30 @@ class BasketItemRepository extends ServiceEntityRepository
             ->andWhere('bi.priceLockedUntil IS NOT NULL')
             ->andWhere('bi.priceLockedUntil <= :now')
             ->setParameter('now', new DateTime())
+            ->getQuery()
+            ->getResult()
+        ;
+    }
+
+    /**
+     * Basket lines old enough to count as abandoned, on a basket with a real owner, for which that owner has not
+     * since placed an order (no Order of theirs was created after the line was added). Feeds the cart reminder
+     * marketing email (app:marketing:cart-reminder); the "has a real owner, not converted since" filter is the
+     * base pattern for the price-drop query too.
+     *
+     * @return list<BasketItem>
+     */
+    public function findAbandonedSince(DateTimeInterface $before): array
+    {
+        $qb = $this->createQueryBuilder('bi')->join('bi.basket', 'b');
+
+        return $qb
+            ->andWhere('bi.createdAt <= :before')
+            ->andWhere('b.user IS NOT NULL')
+            ->andWhere($qb->expr()->not($qb->expr()->exists(
+                'SELECT 1 FROM App\Entity\Order o WHERE o.customer = b.user AND o.createdAt > bi.createdAt',
+            )))
+            ->setParameter('before', $before)
             ->getQuery()
             ->getResult()
         ;

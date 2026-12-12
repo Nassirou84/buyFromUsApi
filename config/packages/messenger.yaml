@@ -39,6 +39,8 @@ framework:
             # Elasticsearch product index (see ProductSearchIndexListener)
             'App\Message\IndexProductMessage': async_default
             'App\Message\RemoveProductFromIndexMessage': async_default
+            # Marketing emails (see docs/superpowers/specs/2026-12-12-marketing-emails-design.md)
+            'App\Message\CartReminderMessage': async_priority_low
 
 # when@test:
 #    framework:
