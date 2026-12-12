@@ -44,10 +44,9 @@ final class WishlistReminderCommand extends Command
         /** @var array<int, array{user: User, items: list<Wishlist>}> $groups */
         $groups = [];
         foreach ($wishlists as $wishlist) {
+            // Wishlist.user is a non-nullable join column (unlike Basket.user): every row has a real user.
+            /** @var User $user */
             $user = $wishlist->getUser();
-            if (null === $user) {
-                continue;
-            }
             $userId = (int) $user->getId();
             $groups[$userId]['user'] ??= $user;
             $groups[$userId]['items'][] = $wishlist;
