@@ -107,6 +107,24 @@ class UserRepository extends ServiceEntityRepository implements PasswordUpgrader
         return $users;
     }
 
+    /**
+     * Users inactive for marketing purposes: either logged in before the cutoff, or never logged in
+     * and created before the cutoff. Feeds app:marketing:inactivity-reminder.
+     *
+     * @return list<User>
+     */
+    public function findInactiveSince(DateTimeInterface $before): array
+    {
+        /** @var list<User> $users */
+        $users = $this->createQueryBuilder('u')
+            ->andWhere('(u.lastLoginAt IS NOT NULL AND u.lastLoginAt <= :before) OR (u.lastLoginAt IS NULL AND u.createdAt <= :before)')
+            ->setParameter('before', $before)
+            ->getQuery()
+            ->getResult();
+
+        return $users;
+    }
+
     //    /**
     //     * @return User[] Returns an array of User objects
     //     */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\PromoCode;
+use App\Entity\User;
 use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
@@ -91,6 +92,26 @@ class PromoCodeRepository extends ServiceEntityRepository
             ->setParameter('since', $since)
             ->getQuery()
             ->getResult()
+        ;
+    }
+
+    /**
+     * The soonest-expiring unused personal promo code of the given user, if any.
+     * Feeds app:marketing:inactivity-reminder.
+     */
+    public function findUnusedPersonalFor(User $user, DateTimeInterface $now): ?PromoCode
+    {
+        return $this->createQueryBuilder('p')
+            ->andWhere('p.user = :user')
+            ->andWhere('p.isActive = true')
+            ->andWhere('SIZE(p.usages) = 0')
+            ->andWhere('p.expiresAt IS NULL OR p.expiresAt > :now')
+            ->setParameter('user', $user)
+            ->setParameter('now', $now)
+            ->orderBy('p.expiresAt', 'ASC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult()
         ;
     }
 
