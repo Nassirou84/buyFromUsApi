@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\PromoCode;
+use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -48,6 +49,28 @@ class PromoCodeRepository extends ServiceEntityRepository
             ->andWhere('p.expiresAt IS NOT NULL')
             ->andWhere('p.expiresAt <= :now')
             ->setParameter('now', new \DateTime())
+            ->getQuery()
+            ->getResult()
+        ;
+    }
+
+    /**
+     * Personal promo codes (bound to a user), active, unused, expiring within the given window.
+     * The sibling account to findExpiredActive() — feeds app:marketing:promo-code-expiring.
+     *
+     * @return list<PromoCode>
+     */
+    public function findPersonalExpiringSoon(DateTimeInterface $now, DateTimeInterface $before): array
+    {
+        return $this->createQueryBuilder('p')
+            ->andWhere('p.user IS NOT NULL')
+            ->andWhere('p.isActive = true')
+            ->andWhere('p.expiresAt IS NOT NULL')
+            ->andWhere('p.expiresAt > :now')
+            ->andWhere('p.expiresAt <= :before')
+            ->andWhere('SIZE(p.usages) = 0')
+            ->setParameter('now', $now)
+            ->setParameter('before', $before)
             ->getQuery()
             ->getResult()
         ;
