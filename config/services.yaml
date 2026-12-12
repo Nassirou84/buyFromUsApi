@@ -124,6 +124,10 @@ services:
             $batchSize: '%env(int:EMAIL_QUEUE_BATCH_SIZE)%'
 
 
+    App\Command\PromoCodeOfferCommand:
+        arguments:
+            $currency: '%currency%'
+
     App\Command\SeedCategoriesCommand:
         arguments:
             $dataFile: '%kernel.project_dir%/config/data/categories.json'

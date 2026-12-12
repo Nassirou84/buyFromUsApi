@@ -76,6 +76,24 @@ class PromoCodeRepository extends ServiceEntityRepository
         ;
     }
 
+    /**
+     * Personal promo codes (bound to a user), unused, created since the given instant.
+     * Feeds app:marketing:promo-code-offer.
+     *
+     * @return list<PromoCode>
+     */
+    public function findPersonalRecentlyCreated(DateTimeInterface $since): array
+    {
+        return $this->createQueryBuilder('p')
+            ->andWhere('p.user IS NOT NULL')
+            ->andWhere('p.createdAt >= :since')
+            ->andWhere('SIZE(p.usages) = 0')
+            ->setParameter('since', $since)
+            ->getQuery()
+            ->getResult()
+        ;
+    }
+
     //    /**
     //     * @return PromoCode[] Returns an array of PromoCode objects
     //     */
