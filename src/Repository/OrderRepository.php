@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\Order;
+use App\Entity\OrderItem;
 use App\Entity\User;
 use App\Enumeration\OrderStatusEnum;
+use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -83,6 +85,52 @@ class OrderRepository extends ServiceEntityRepository
             ->andWhere('o.status = :status')
             ->andWhere('ad.id IS NULL')
             ->setParameter('status', OrderStatusEnum::OUT_FOR_DELIVERY->value);
+    }
+
+    /**
+     * Orders delivered at or before the given date (e.g. "now() - 5 days" for the review-request command),
+     * optionally bounded to those delivered after $after too, so a years-old order that never got rated
+     * doesn't keep matching forever.
+     *
+     * @return list<Order>
+     */
+    public function findDeliveredBefore(DateTimeInterface $before, ?DateTimeInterface $after = null): array
+    {
+        $qb = $this->createQueryBuilder('o')
+            ->andWhere('o.deliveredAt IS NOT NULL')
+            ->andWhere('o.deliveredAt <= :before')
+            ->setParameter('before', $before);
+
+        if (null !== $after) {
+            $qb->andWhere('o.deliveredAt > :after')->setParameter('after', $after);
+        }
+
+        /** @var list<Order> $orders */
+        $orders = $qb->getQuery()->getResult();
+
+        return $orders;
+    }
+
+    /**
+     * The item of the user's most recently placed order, for the personalized-recommendations marketing
+     * email (app:marketing:personalized-recommendations). Queries from OrderItem directly so the newest
+     * order's item comes back without fetching the whole order.
+     */
+    public function findMostRecentItem(User $user): ?OrderItem
+    {
+        /** @var ?OrderItem $item */
+        $item = $this->getEntityManager()->createQueryBuilder()
+            ->select('oi')
+            ->from(OrderItem::class, 'oi')
+            ->join('oi.currentOrder', 'o')
+            ->andWhere('o.customer = :user')
+            ->setParameter('user', $user)
+            ->orderBy('o.createdAt', 'DESC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return $item;
     }
 
     //    /**

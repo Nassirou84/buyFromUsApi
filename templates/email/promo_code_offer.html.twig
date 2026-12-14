@@ -142,7 +142,7 @@
               </table>
 
               <p style="margin: 0 0 16px 0; font-size: 13px; color: #64748b;">
-                Valable jusqu'au <strong style="color: #0f172a;">{{ params.EXPIRES_AT }}</strong>{% if params.MIN_ORDER_AMOUNT %} pour toute commande dès {{ params.MIN_ORDER_AMOUNT }} {{ params.CURRENCY }}{% endif %}.
+                {% if params.EXPIRES_AT %}Valable jusqu'au <strong style="color: #0f172a;">{{ params.EXPIRES_AT }}</strong>{% else %}Offre à durée limitée{% endif %}{% if params.MIN_ORDER_AMOUNT %} pour toute commande dès {{ params.MIN_ORDER_AMOUNT }} {{ params.CURRENCY }}{% endif %}.
               </p>
 
               <a href="{{ params.SHOP_URL }}" class="action-btn" target="_blank" style="display: inline-block; padding: 11px 22px; border-radius: 8px; font-size: 13px; font-weight: 600; color: #ffffff; text-decoration: none; background-color: #2563eb; white-space: nowrap;">

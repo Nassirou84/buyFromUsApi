@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\User;
+use DateTimeInterface;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
@@ -85,6 +86,43 @@ class UserRepository extends ServiceEntityRepository implements PasswordUpgrader
             ->setParameter('role', '%"' . User::ROLE_SUPER_ADMIN . '"%')
             ->getQuery()
             ->getSingleScalarResult() > 0;
+    }
+
+    /**
+     * Users who logged in after the given cutoff, for the personalized-recommendations marketing email
+     * (app:marketing:personalized-recommendations).
+     *
+     * @return list<User>
+     */
+    public function findActiveSince(DateTimeInterface $after): array
+    {
+        /** @var list<User> $users */
+        $users = $this->createQueryBuilder('u')
+            ->andWhere('u.lastLoginAt IS NOT NULL')
+            ->andWhere('u.lastLoginAt > :after')
+            ->setParameter('after', $after)
+            ->getQuery()
+            ->getResult();
+
+        return $users;
+    }
+
+    /**
+     * Users inactive for marketing purposes: either logged in before the cutoff, or never logged in
+     * and created before the cutoff. Feeds app:marketing:inactivity-reminder.
+     *
+     * @return list<User>
+     */
+    public function findInactiveSince(DateTimeInterface $before): array
+    {
+        /** @var list<User> $users */
+        $users = $this->createQueryBuilder('u')
+            ->andWhere('(u.lastLoginAt IS NOT NULL AND u.lastLoginAt <= :before) OR (u.lastLoginAt IS NULL AND u.createdAt <= :before)')
+            ->setParameter('before', $before)
+            ->getQuery()
+            ->getResult();
+
+        return $users;
     }
 
     //    /**

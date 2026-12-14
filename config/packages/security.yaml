@@ -85,6 +85,14 @@ security:
         - { path: ^/api/user_login, roles: PUBLIC_ACCESS }
         - { path: ^/api, roles: PUBLIC_ACCESS }
     
+when@dev:
+    security:
+        firewalls:
+            main:
+                remember_me:
+                    # Secure requires HTTPS; local dev runs over plain HTTP.
+                    secure: false
+
 when@test:
     security:
         password_hashers:
@@ -95,3 +103,7 @@ when@test:
                 cost: 4 # Lowest possible value for bcrypt
                 time_cost: 3 # Lowest possible value for argon
                 memory_cost: 10 # Lowest possible value for argon
+        firewalls:
+            main:
+                remember_me:
+                    secure: false

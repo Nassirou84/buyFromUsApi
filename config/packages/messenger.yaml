@@ -29,6 +29,7 @@ framework:
             'App\Message\NewAdminCreatedMessage': async_priority_high
             'App\Message\AdminResetLinkMessage': async_priority_high
             'App\Message\OrderConfirmationMessage': async_priority_high
+            'App\Message\NewsletterSignupMessage': async_priority_high
             'App\Message\WelcomeMessage': async_default
             # Device security alert email ("This wasn't me" link)
             'App\Message\DeviceAlertMessage': async_default
@@ -39,6 +40,16 @@ framework:
             # Elasticsearch product index (see ProductSearchIndexListener)
             'App\Message\IndexProductMessage': async_default
             'App\Message\RemoveProductFromIndexMessage': async_default
+            # Marketing emails (see docs/superpowers/specs/2026-12-12-marketing-emails-design.md)
+            'App\Message\CartReminderMessage': async_priority_low
+            'App\Message\CartPriceDropMessage': async_priority_low
+            'App\Message\WishlistReminderMessage': async_priority_low
+            'App\Message\PromoCodeExpiringMessage': async_priority_low
+            'App\Message\PromoCodeOfferMessage': async_priority_low
+            'App\Message\ReviewRequestMessage': async_priority_low
+            'App\Message\PersonalizedRecommendationsMessage': async_priority_low
+            'App\Message\InactivityReminderMessage': async_priority_low
+            'App\Message\DealStartedMessage': async_priority_low
 
 # when@test:
 #    framework:

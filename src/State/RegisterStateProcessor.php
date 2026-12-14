@@ -47,17 +47,21 @@ class RegisterStateProcessor implements ProcessorInterface
         if ($userExist) {
             throw new BadRequestHttpException('existing_email');
         }
-        $user = $this->userService->createUser($user);
+
+        // `fingerprint` and `subscribeToNewsletter` are not User fields, so read them raw off the request body.
+        $request = $this->requestStack->getCurrentRequest();
+        $body = null !== $request ? json_decode((string) $request->getContent(), true) : null;
+        $body = \is_array($body) ? $body : null;
+
+        $user = $this->userService->createUser($user, (bool) ($body['subscribeToNewsletter'] ?? false));
 
         // The device the account is created on (it signs this request with its key) becomes
-        // the account's first trusted device. `fingerprint` is not a User field, so read it raw.
-        $request = $this->requestStack->getCurrentRequest();
+        // the account's first trusted device.
         if (null !== $request) {
-            $body = json_decode((string) $request->getContent(), true);
             $this->trustedDeviceService->enrollOnRegistration(
                 $user,
                 $request,
-                TrustedDeviceService::fingerprintFrom(\is_array($body) ? ($body['fingerprint'] ?? null) : null),
+                TrustedDeviceService::fingerprintFrom($body['fingerprint'] ?? null),
             );
         }
 

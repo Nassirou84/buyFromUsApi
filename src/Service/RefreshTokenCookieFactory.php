@@ -32,6 +32,7 @@ class RefreshTokenCookieFactory
         private RefreshTokenManagerInterface $refreshTokenManager,
         private RequestStack $requestStack,
         private TrustedDeviceService $trustedDeviceService,
+        private string $environment,
     ) {
     }
 
@@ -117,7 +118,31 @@ class RefreshTokenCookieFactory
             ->withExpires(new DateTimeImmutable('+30 days'))
             ->withPath('/')
             ->withHttpOnly(true)
-            ->withSecure(true)
-            ->withSameSite(Cookie::SAMESITE_NONE);
+            ->withSecure($this->isSecureEnvironment())
+            ->withSameSite($this->isSecureEnvironment() ? Cookie::SAMESITE_NONE : Cookie::SAMESITE_LAX);
+    }
+
+    /**
+     * Clears the refresh_token cookie with the same attributes it was set with — a
+     * mismatched Secure/SameSite would leave the browser holding the old cookie.
+     */
+    public function clearCookie(JsonResponse $response): void
+    {
+        $response->headers->clearCookie(
+            name: 'refresh_token',
+            path: '/',
+            domain: null,
+            secure: $this->isSecureEnvironment(),
+            sameSite: $this->isSecureEnvironment() ? Cookie::SAMESITE_NONE : Cookie::SAMESITE_LAX,
+        );
+    }
+
+    /**
+     * SameSite=None requires Secure, which requires HTTPS — only true in production,
+     * where the storefront calls the API cross-origin. Local/test run over plain HTTP.
+     */
+    private function isSecureEnvironment(): bool
+    {
+        return 'prod' === $this->environment;
     }
 }

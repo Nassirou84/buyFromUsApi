@@ -123,6 +123,19 @@ services:
             $environment: '%env(APP_ENV)%'
             $batchSize: '%env(int:EMAIL_QUEUE_BATCH_SIZE)%'
 
+    # Secure/SameSite=None cookies require HTTPS; only production is served over it.
+    App\Service\RefreshTokenCookieFactory:
+        arguments:
+            $environment: '%env(APP_ENV)%'
+
+    App\Service\GuestBasketService:
+        arguments:
+            $environment: '%env(APP_ENV)%'
+
+
+    App\Command\PromoCodeOfferCommand:
+        arguments:
+            $currency: '%currency%'
 
     App\Command\SeedCategoriesCommand:
         arguments:
@@ -336,6 +349,14 @@ services:
             $frontendURL: '%env(FRONTEND_URL)%'
             $websiteName: '%env(WEBSITE_NAME)%'
             $supportEmail: '%env(SUPPORT_EMAIL)%'
+
+    App\Command\ReviewRequestCommand:
+        arguments:
+            $frontendURL: '%env(FRONTEND_URL)%'
+
+    App\Command\DealStartedCommand:
+        arguments:
+            $frontendURL: '%env(FRONTEND_URL)%'
 
     App\Service\RabbitMqMessengerService:
         arguments:
