@@ -29,6 +29,7 @@ framework:
             'App\Message\NewAdminCreatedMessage': async_priority_high
             'App\Message\AdminResetLinkMessage': async_priority_high
             'App\Message\OrderConfirmationMessage': async_priority_high
+            'App\Message\NewsletterSignupMessage': async_priority_high
             'App\Message\WelcomeMessage': async_default
             # Device security alert email ("This wasn't me" link)
             'App\Message\DeviceAlertMessage': async_default

@@ -242,11 +242,11 @@ class BrevoEmailService
         return $formatted;
     }
 
-    public function addContact(string $email, ?string $firstName = null, int $listId = 2): bool
+    public function addContact(string $email, ?string $firstName = null, ?string $lastName = null, int $listId = 2): bool
     {
         $payload = [
             'email' => $email,
-            'attributes' => ['FIRSTNAME' => $firstName ?? ''],
+            'attributes' => ['FIRSTNAME' => $firstName ?? '', 'LASTNAME' => $lastName ?? ''],
             'listIds' => [$listId],
             'updateEnabled' => true,
         ];

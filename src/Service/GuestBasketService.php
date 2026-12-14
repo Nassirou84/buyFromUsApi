@@ -23,6 +23,7 @@ class GuestBasketService
     private EntityManagerInterface $entityManager,
     private BasketItemRepository $basketItemRepository,
     private DealService $dealService,
+    private string $environment,
   ) {
   }
 
@@ -54,18 +55,21 @@ class GuestBasketService
   }
 
   /**
-   * Cookie that hands a guest their basket uid. SameSite=None + Secure because the
-   * storefront calls the API from another origin.
+   * Cookie that hands a guest their basket uid. In production, SameSite=None + Secure
+   * because the storefront calls the API from another origin over HTTPS; locally/in
+   * tests, SameSite=None would silently drop the cookie since it requires HTTPS.
    */
   public function createCookie(string $basketUid): Cookie
   {
+    $isSecureEnvironment = 'prod' === $this->environment;
+
     return Cookie::create(self::COOKIE_NAME)
       ->withValue($basketUid)
       ->withExpires(new \DateTimeImmutable('+30 days'))
       ->withPath('/')
       ->withHttpOnly(true)
-      ->withSecure(true)
-      ->withSameSite(Cookie::SAMESITE_NONE);
+      ->withSecure($isSecureEnvironment)
+      ->withSameSite($isSecureEnvironment ? Cookie::SAMESITE_NONE : Cookie::SAMESITE_LAX);
   }
 
   /**

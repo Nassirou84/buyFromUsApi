@@ -149,7 +149,8 @@ final class ProductController extends AbstractController
         $product->setBrand($data['brand'] ?? null);
         $product->setUpdatedAt(new \DateTime());
         $product->setReturnPolicy($data['returnPolicy'] ?? null);
-        $product->setAcceptReturn(isset($data['acceptReturn']) ? $data['acceptReturn'] == 'true' : false);
+        // New products accept returns unless the manager says otherwise.
+        $product->setAcceptReturn(isset($data['acceptReturn']) ? $data['acceptReturn'] == 'true' : true);
         $product->setPrimeDelivery(isset($data['primeDelivery']) ? $data['primeDelivery'] == 'true' : false);
         $product->setSellerChoice(isset($data['sellerChoice']) ? $data['sellerChoice'] == 'true' : false);
         $product->setIsAvailable(isset($data['available']) ? $data['available'] == 'true' : false);

@@ -10,6 +10,7 @@ use App\Entity\UserProfile;
 use App\Message\AdminResetLinkMessage;
 use App\Message\NewAdminCreatedMessage;
 use App\Message\NewDriverMessage;
+use App\Message\NewsletterSignupMessage;
 use App\Message\PasswordChangedMessage;
 use App\Message\WelcomeMessage;
 use App\Repository\UserRepository;
@@ -44,7 +45,7 @@ class UserService
     ) {
     }
 
-    public function createUser(User $user): User
+    public function createUser(User $user, bool $subscribeToNewsletter = false): User
     {
         // Never trust client-supplied roles on public registration.
         $user->setRoles(['ROLE_USER']);
@@ -65,7 +66,21 @@ class UserService
             $promoCode = $this->promoCodeService->createPromoCodeForWelcomeUser($user);
         }
         $this->sendWelcomeMessage($user, $promoCode);
+        if ($subscribeToNewsletter) {
+            $this->sendNewsletterSignupMessage($user);
+        }
         return $user;
+    }
+
+    public function sendNewsletterSignupMessage(User $user): void
+    {
+        $this->messageBusInterface->dispatch(
+            new NewsletterSignupMessage(
+                $user->getEmail(),
+                $user->getFirstName(),
+                $user->getLastName(),
+            ),
+        );
     }
 
     public function sendWelcomeMessage(User $user, ?PromoCode $promoCode): void

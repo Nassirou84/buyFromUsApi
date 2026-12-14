@@ -17,7 +17,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -370,13 +369,7 @@ class AuthController extends AbstractController
     }
 
     $response = new JsonResponse(['message' => 'Logged out successfully']);
-    $response->headers->clearCookie(
-      name: 'refresh_token',
-      path: '/',
-      domain: null,
-      secure: true,
-      sameSite: Cookie::SAMESITE_NONE
-    );
+    $this->refreshTokenCookieFactory->clearCookie($response);
 
     return $response;
   }
