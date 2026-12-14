@@ -1,7 +1,9 @@
 nelmio_cors:
     defaults:
         origin_regex: true
-        allow_origin: ['^https?://((localhost|127\.0\.0\.1)(:[0-9]+)?|buy-from-us-self\.vercel\.app|buy-from-us-manager\.vercel\.app|www\.flotboutique\.com|gateway-flot\.app)$']
+        # Allowed origins come from CORS_ALLOW_ORIGIN (a single regex) in .env.local / the
+        # environment, so each deployment sets its own without editing this file.
+        allow_origin: ['%env(CORS_ALLOW_ORIGIN)%']
         allow_methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
         allow_headers: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'X-Client', 'Idempotency-Key', 'X-Device-Key-Id', 'X-Device-Public-Key', 'X-Device-Timestamp', 'X-Device-Nonce', 'X-Device-Signature', 'X-Device-Type', 'X-Device-Name']
         allow_credentials: true
@@ -10,9 +12,3 @@ nelmio_cors:
         '^/api/':
             allow_methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
             allow_credentials: true
-    # paths:
-    #     '^/api/':
-    #         allow_origin: ['%env(CORS_ALLOW_ORIGIN)%']
-    #         allow_methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
-    #         allow_headers: ['Content-Type', 'Authorization', 'Accept']
-    #         max_age: 3600
