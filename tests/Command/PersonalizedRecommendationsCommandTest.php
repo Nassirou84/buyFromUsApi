@@ -150,11 +150,11 @@ final class PersonalizedRecommendationsCommandTest extends KernelTestCase
         $this->em->flush();
 
         $recommended = [
-            ['title' => 'Recommended 1', 'coverImage' => 'img-1.jpg', 'effectivePrice' => 19.99],
-            ['title' => 'Recommended 2', 'coverImage' => 'img-2.jpg', 'effectivePrice' => 29.99],
-            ['title' => 'Recommended 3', 'coverImage' => 'img-3.jpg', 'effectivePrice' => 39.99],
-            ['title' => 'Recommended 4', 'coverImage' => 'img-4.jpg', 'effectivePrice' => 49.99],
-            ['title' => 'Recommended 5', 'coverImage' => 'img-5.jpg', 'effectivePrice' => 59.99],
+            ['title' => 'Recommended 1', 'coverImage' => 'img-1.jpg', 'actualPrice' => 19.99],
+            ['title' => 'Recommended 2', 'coverImage' => 'img-2.jpg', 'actualPrice' => 29.99],
+            ['title' => 'Recommended 3', 'coverImage' => 'img-3.jpg', 'actualPrice' => 39.99],
+            ['title' => 'Recommended 4', 'coverImage' => 'img-4.jpg', 'actualPrice' => 49.99],
+            ['title' => 'Recommended 5', 'coverImage' => 'img-5.jpg', 'actualPrice' => 59.99],
         ];
         $this->mockSearch()->expects(self::once())->method('similar')
             ->with($product->getId(), ['laptop'])
@@ -179,6 +179,29 @@ final class PersonalizedRecommendationsCommandTest extends KernelTestCase
         $this->em->clear();
         $userA = $this->em->getRepository(User::class)->findOneBy(['email' => 'a@example.test']);
         self::assertNotNull($userA->getUserProfile()->getPersonalizedRecommendationsLastSentAt(), 'the cooldown is stamped');
+    }
+
+    public function testDealPriceTakesPrecedenceOverActualPriceWhenBothAreSet(): void
+    {
+        $user = $this->activeUser('deal@example.test', new UserProfile());
+        $product = $this->product(['laptop']);
+        $this->em->persist($product);
+        $this->orderWithItem($user, 'ORD-DEAL', $product, '-10 days');
+        $this->em->flush();
+
+        $this->mockSearch()->expects(self::once())->method('similar')
+            ->with($product->getId(), ['laptop'])
+            ->willReturn(['totalItems' => 1, 'member' => [
+                ['title' => 'On deal', 'coverImage' => 'img.jpg', 'actualPrice' => 29.99, 'dealPrice' => 19.99],
+            ]]);
+
+        $this->execCommand();
+
+        $sent = $this->transport->getSent();
+        self::assertCount(1, $sent);
+        $message = $sent[0]->getMessage();
+        self::assertInstanceOf(PersonalizedRecommendationsMessage::class, $message);
+        self::assertSame(19.99, $message->items[0]['price'], 'dealPrice wins over actualPrice when the card is on a deal');
     }
 
     public function testOptedOutUserIsNotQueued(): void
@@ -240,7 +263,7 @@ final class PersonalizedRecommendationsCommandTest extends KernelTestCase
         $this->mockSearch()->expects(self::once())->method('similar')
             ->with($product->getId(), ['headphones'])
             ->willReturn(['totalItems' => 1, 'member' => [
-                ['title' => 'Rec', 'coverImage' => 'img.jpg', 'effectivePrice' => 9.99],
+                ['title' => 'Rec', 'coverImage' => 'img.jpg', 'actualPrice' => 9.99],
             ]]);
 
         $this->execCommand();
@@ -270,7 +293,7 @@ final class PersonalizedRecommendationsCommandTest extends KernelTestCase
         $this->mockSearch()->expects(self::once())->method('similar')
             ->with($wishlistProduct->getId(), ['mouse'])
             ->willReturn(['totalItems' => 1, 'member' => [
-                ['title' => 'Rec', 'coverImage' => 'img.jpg', 'effectivePrice' => 9.99],
+                ['title' => 'Rec', 'coverImage' => 'img.jpg', 'actualPrice' => 9.99],
             ]]);
 
         $this->execCommand();
@@ -301,7 +324,7 @@ final class PersonalizedRecommendationsCommandTest extends KernelTestCase
                 }
 
                 return ['totalItems' => 1, 'member' => [
-                    ['title' => 'Rec', 'coverImage' => 'img.jpg', 'effectivePrice' => 9.99],
+                    ['title' => 'Rec', 'coverImage' => 'img.jpg', 'actualPrice' => 9.99],
                 ]];
             },
         );

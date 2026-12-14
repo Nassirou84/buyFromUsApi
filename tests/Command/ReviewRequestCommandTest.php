@@ -23,9 +23,11 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 /**
- * app:marketing:review-request emails customers whose order was delivered at least 5 days ago,
- * asking them to review the products they haven't rated yet, respecting their review-request
- * opt-in and the 7-day cooldown (MarketingEmailService).
+ * app:marketing:review-request emails customers whose order was delivered at least 5 days (and at most
+ * 60 days) ago, asking them to review the products they haven't rated yet, respecting their
+ * review-request opt-in and the 7-day cooldown (MarketingEmailService). Among a user's qualifying
+ * orders, the oldest one that still has an unrated item is used — an older, already fully-rated order
+ * does not block a newer one.
  */
 final class ReviewRequestCommandTest extends KernelTestCase
 {
@@ -154,7 +156,7 @@ final class ReviewRequestCommandTest extends KernelTestCase
         self::assertSame('ORD-A', $message->orderRef);
         self::assertCount(1, $message->items);
         self::assertSame('Product ' . $product->getUid(), $message->items[0]['title']);
-        self::assertStringContainsString('/user/orders/ORD-A/review?product=' . $product->getId(), $message->items[0]['reviewUrl']);
+        self::assertStringContainsString('/review-product/ORD-A', $message->items[0]['reviewUrl']);
 
         $this->em->clear();
         $userA = $this->em->getRepository(User::class)->findOneBy(['email' => 'a@example.test']);
@@ -250,5 +252,35 @@ final class ReviewRequestCommandTest extends KernelTestCase
         self::assertSame('ORD-F-OLD', $message->orderRef);
         self::assertCount(1, $message->items);
         self::assertSame('Product ' . $olderProduct->getUid(), $message->items[0]['title']);
+    }
+
+    public function testFullyRatedOlderOrderDoesNotBlockANewerOrderWithAnUnratedItem(): void
+    {
+        $user = $this->user('g@example.test', new UserProfile());
+
+        $olderOrder = $this->orderDeliveredAt($user, 'ORD-G-OLD', '-10 days');
+        $olderProduct = $this->product();
+        $this->em->persist($olderProduct);
+        $this->orderItem($olderOrder, $olderProduct);
+
+        $newerOrder = $this->orderDeliveredAt($user, 'ORD-G-NEW', '-6 days');
+        $newerProduct = $this->product();
+        $this->em->persist($newerProduct);
+        $this->orderItem($newerOrder, $newerProduct);
+
+        $this->em->flush();
+        // The older order is already fully rated; only the newer one still has an unrated item.
+        $this->rating($olderOrder, $olderProduct, $user);
+        $this->em->flush();
+
+        $this->execCommand();
+
+        $sent = $this->transport->getSent();
+        self::assertCount(1, $sent);
+        $message = $sent[0]->getMessage();
+        self::assertInstanceOf(ReviewRequestMessage::class, $message);
+        self::assertSame('ORD-G-NEW', $message->orderRef, 'the fully-rated older order is skipped in favor of the newer one');
+        self::assertCount(1, $message->items);
+        self::assertSame('Product ' . $newerProduct->getUid(), $message->items[0]['title']);
     }
 }

@@ -70,7 +70,8 @@ class CartReminderMessageHandler extends MessageHandlerParentClass
             'ITEMS_COUNT' => count($message->items),
             'SUBTOTAL' => $message->subtotal,
             'CURRENCY' => $this->currency,
-            'CART_URL' => $this->frontendURL . '/cart',
+            // TODO: no standalone /cart or /wishlist route exists on the storefront (they're drawer components) — links to the homepage until a real route or deep-link mechanism exists.
+            'CART_URL' => $this->frontendURL,
             'STORE_TAGLINE' => $this->websiteTagline,
             'COMPANY_ADDRESS' => $this->companyAddress,
             'PRIVACY_URL' => $this->frontendURL . $this->privacyPolicy,

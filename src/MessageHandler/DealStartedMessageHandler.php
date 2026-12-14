@@ -58,7 +58,7 @@ class DealStartedMessageHandler extends MessageHandlerParentClass
         $params = [
             'FULL_NAME' => $message->fullName,
             'STORE_NAME' => $this->websiteName,
-            'SOURCE_LABEL' => $message->sourceLabel,
+            'SOURCE_LABEL' => 'cart' === $message->sourceLabel ? 'de votre panier' : 'de votre liste de souhaits',
             'DEAL_ENDS_AT' => $message->dealEndsAt,
             'PRODUCT_IMAGE' => $message->productImage,
             'PRODUCT_TITLE' => $message->productTitle,

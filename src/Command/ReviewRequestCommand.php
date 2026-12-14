@@ -23,7 +23,10 @@ use function sprintf;
 /**
  * Emails customers whose order was delivered at least 5 days ago, asking them to review the
  * products they haven't rated yet, respecting their review-request opt-in and the type's cooldown
- * (MarketingEmailService). One email per user per run, for their oldest qualifying order.
+ * (MarketingEmailService). One email per user per run, for the oldest of their qualifying orders that
+ * still has an unrated item (an older order that's already fully rated no longer blocks a newer one).
+ * The lookback is bounded to orders delivered in roughly the last 60 days (our own judgment call, not
+ * from the original spec) so a years-old, permanently-unrated order doesn't keep re-triggering this email.
  */
 #[AsCommand(name: 'app:marketing:review-request', description: 'Email customers to review products from a delivered order')]
 final class ReviewRequestCommand extends Command
@@ -42,26 +45,26 @@ final class ReviewRequestCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
 
-        $orders = $this->orderRepository->findDeliveredBefore(new DateTimeImmutable('-5 days'));
+        $orders = $this->orderRepository->findDeliveredBefore(
+            new DateTimeImmutable('-5 days'),
+            new DateTimeImmutable('-60 days'),
+        );
 
-        /** @var array<int, array{user: User, order: Order}> $oldestByUser */
-        $oldestByUser = [];
+        /** @var array<int, array{user: User, orders: list<Order>}> $ordersByUser */
+        $ordersByUser = [];
         foreach ($orders as $order) {
             $customer = $order->getCustomer();
             if (null === $customer) {
                 continue;
             }
             $userId = (int) $customer->getId();
-            $deliveredAt = $order->getDeliveredAt();
-            if (!isset($oldestByUser[$userId]) || $deliveredAt < $oldestByUser[$userId]['order']->getDeliveredAt()) {
-                $oldestByUser[$userId] = ['user' => $customer, 'order' => $order];
-            }
+            $ordersByUser[$userId] ??= ['user' => $customer, 'orders' => []];
+            $ordersByUser[$userId]['orders'][] = $order;
         }
 
         $count = 0;
-        foreach ($oldestByUser as $group) {
+        foreach ($ordersByUser as $group) {
             $user = $group['user'];
-            $order = $group['order'];
 
             $profile = $user->getUserProfile();
             if (null === $profile) {
@@ -74,21 +77,33 @@ final class ReviewRequestCommand extends Command
                 continue;
             }
 
-            $orderRef = (string) $order->getUid();
+            $orders = $group['orders'];
+            usort($orders, static fn (Order $a, Order $b) => $a->getDeliveredAt() <=> $b->getDeliveredAt());
+
+            $orderRef = null;
             $items = [];
-            foreach ($order->getProducts() as $orderItem) {
-                $product = $orderItem->getProduct();
-                if (null === $product) {
-                    continue;
+            foreach ($orders as $order) {
+                $candidateItems = [];
+                foreach ($order->getProducts() as $orderItem) {
+                    $product = $orderItem->getProduct();
+                    if (null === $product) {
+                        continue;
+                    }
+                    if ($this->ratingRepository->isRatedByCustomer($order, $product, $user)) {
+                        continue;
+                    }
+                    $candidateItems[] = [
+                        'title' => (string) $product->getTitle(),
+                        'image' => $product->getCoverImage(),
+                        'reviewUrl' => $this->frontendURL . '/review-product/' . $order->getUid(),
+                    ];
                 }
-                if ($this->ratingRepository->isRatedByCustomer($order, $product, $user)) {
-                    continue;
+
+                if ([] !== $candidateItems) {
+                    $orderRef = (string) $order->getUid();
+                    $items = $candidateItems;
+                    break;
                 }
-                $items[] = [
-                    'title' => (string) $product->getTitle(),
-                    'image' => $product->getCoverImage(),
-                    'reviewUrl' => $this->frontendURL . '/user/orders/' . $orderRef . '/review?product=' . $product->getId(),
-                ];
             }
 
             if ([] === $items) {
@@ -98,7 +113,7 @@ final class ReviewRequestCommand extends Command
             $this->bus->dispatch(new ReviewRequestMessage(
                 (string) $user->getEmail(),
                 $user->getFullName(),
-                $orderRef,
+                (string) $orderRef,
                 $items,
             ));
             $this->marketingEmailService->markSent($profile, MarketingEmailService::TYPE_REVIEW_REQUEST);

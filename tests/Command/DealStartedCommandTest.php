@@ -283,6 +283,32 @@ final class DealStartedCommandTest extends KernelTestCase
         self::assertSame('cart', $message->sourceLabel, 'basket wins over wishlist');
     }
 
+    public function testSoldOutDealItemIsExcludedEvenWhenTheCampaignJustStarted(): void
+    {
+        $now = new DateTimeImmutable();
+
+        $user = $this->userWithProfile('soldout@example.test', new UserProfile());
+        $product = $this->product('soldout');
+        $this->em->persist($product);
+        $campaign = $this->campaign('campaign-soldout', $now->modify('-5 minutes'), $now->modify('+5 days'));
+        $this->em->persist($campaign);
+        // quantityLimit 0 means 0 units remain (getRemainingQuantity() = max(0, 0 - 0) = 0), so
+        // isAvailableFor() is false even though the campaign itself just started.
+        $item = (new DealItem($campaign, $product, 15))->setQuantityLimit(0);
+        $this->em->persist($item);
+        $this->putInBasket($user, $product);
+
+        $this->em->flush();
+        // Clear the identity map: DealCampaign::$items is the inverse OneToMany side, so it never picks up
+        // the DealItem created above in-memory (only the owning side, DealItem::$campaign, was set); a fresh
+        // load reads it correctly, matching how the command sees it when run as its own process.
+        $this->em->clear();
+
+        $this->runDealStartedCommand();
+
+        self::assertCount(0, $this->transport->getSent(), 'a sold-out deal item is not announced');
+    }
+
     public function testUserMatchingTwoDifferentJustStartedDealsGetsBothEmailsInTheSameRun(): void
     {
         $now = new DateTimeImmutable();

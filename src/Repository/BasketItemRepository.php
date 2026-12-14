@@ -66,11 +66,12 @@ class BasketItemRepository extends ServiceEntityRepository
     }
 
     /**
-     * Basket lines on an owned basket whose product has since dropped below the price the line was added at,
-     * excluding lines already flagged for this particular drop (priceDropNotifiedAt bumped past createdAt;
-     * `<=` rather than strict `=` to stay robust to the microsecond gap between the two `new DateTime()` calls
-     * in BasketItem::__construct()). Feeds the cart price-drop marketing email (app:marketing:cart-price-drop).
-     * Variant-free pricing only: ignores per-variant price overrides.
+     * Candidate basket lines on an owned basket not yet flagged for the current drop (priceDropNotifiedAt bumped
+     * past createdAt; `<=` rather than strict `=` to stay robust to the microsecond gap between the two
+     * `new DateTime()` calls in BasketItem::__construct()). Feeds the cart price-drop marketing email
+     * (app:marketing:cart-price-drop). This is a broad candidate set only: whether the product's current price
+     * (converted, variant- and deal-aware) is actually below priceAtAdd is decided by the Command, since that
+     * comparison needs Product::getEffectivePriceForVariant(), not a column comparable here.
      *
      * @return list<BasketItem>
      */
@@ -78,9 +79,7 @@ class BasketItemRepository extends ServiceEntityRepository
     {
         return $this->createQueryBuilder('bi')
             ->join('bi.basket', 'b')
-            ->join('bi.product', 'p')
             ->andWhere('b.user IS NOT NULL')
-            ->andWhere('p.latestPrice IS NOT NULL AND p.latestPrice < bi.priceAtAdd')
             ->andWhere('bi.priceDropNotifiedAt <= bi.createdAt')
             ->getQuery()
             ->getResult()

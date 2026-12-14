@@ -146,10 +146,13 @@ final class BasketItemRepositoryTest extends KernelTestCase
 
     /**
      * BasketItemRepository::findWithUnnotifiedPriceDrop feeds the cart price-drop marketing email
-     * (app:marketing:cart-price-drop): owned baskets whose product has dropped below the price the line was
-     * added at, excluding lines already flagged for this particular drop.
+     * (app:marketing:cart-price-drop): a broad candidate set of owned-basket lines not yet flagged for the
+     * current drop. It excludes guest baskets and already-notified lines, but — unlike before — does NOT
+     * filter by price itself: Product::$latestPrice is a decoy "was" price for display, not comparable to
+     * BasketItem::$priceAtAdd, so whether a line is a real drop is decided by the Command
+     * (Product::getEffectivePriceForVariant() vs. priceAtAdd), not by this query.
      */
-    public function testFindWithUnnotifiedPriceDropExcludesGuestCartsNoDropsAndAlreadyNotified(): void
+    public function testFindWithUnnotifiedPriceDropExcludesGuestCartsAndAlreadyNotified(): void
     {
         $u1 = $this->user('dropped@example.test');
         $u2 = $this->user('nodrop@example.test');
@@ -157,16 +160,17 @@ final class BasketItemRepositoryTest extends KernelTestCase
 
         $now = new DateTime();
 
-        // Price dropped, owned basket, never notified for this drop -> included.
+        // Owned basket, never notified for this drop -> included (regardless of latestPrice).
         $this->priceDropItem($u1, 'dropped', 20.0, 15.0, $now);
 
-        // Price dropped, but guest basket -> excluded.
+        // Same shape, but guest basket -> excluded.
         $this->priceDropItem(null, 'guest-drop', 20.0, 15.0, $now);
 
-        // No price drop (latestPrice >= priceAtAdd) -> excluded.
+        // Owned basket, latestPrice >= priceAtAdd -> still included here: that comparison is no longer made
+        // by this query, only by the Command's real price check.
         $this->priceDropItem($u2, 'nodrop', 20.0, 20.0, $now);
 
-        // Price dropped, but already notified for this drop (priceDropNotifiedAt bumped past createdAt) -> excluded.
+        // Already notified for this drop (priceDropNotifiedAt bumped past createdAt) -> excluded.
         $this->priceDropItem($u3, 'notified', 20.0, 15.0, $now, (new DateTime())->modify('+1 minute'));
 
         $this->em->flush();
@@ -174,6 +178,9 @@ final class BasketItemRepositoryTest extends KernelTestCase
         $repo = $this->em->getRepository(BasketItem::class);
         $results = $repo->findWithUnnotifiedPriceDrop();
 
-        self::assertSame(['dropped'], array_map(static fn (BasketItem $i) => $i->getProduct()->getUid(), $results));
+        self::assertSame(
+            ['dropped', 'nodrop'],
+            array_map(static fn (BasketItem $i) => $i->getProduct()->getUid(), $results),
+        );
     }
 }

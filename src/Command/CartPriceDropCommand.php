@@ -74,15 +74,26 @@ final class CartPriceDropCommand extends Command
             $maxDiscountPercent = 0;
             $payload = [];
             foreach ($group['items'] as $basketItem) {
+                if ($basketItem->isPriceLocked()) {
+                    // Checkout still charges priceAtAdd while the lock holds, regardless of the product's
+                    // current price, so notifying now would promise a price that isn't actually applied yet.
+                    continue;
+                }
+
                 $product = $basketItem->getProduct();
                 $oldPrice = (float) $basketItem->getPriceAtAdd();
-                $newPrice = (float) $product?->getLatestPrice();
+                $newPrice = $product?->getEffectivePriceForVariant($basketItem->getVariant(), (int) $basketItem->getQuantity());
+                if (null === $newPrice || $newPrice >= $oldPrice) {
+                    // No comparable price, or no real drop: skip without notifying.
+                    continue;
+                }
+
                 $discountPercent = $oldPrice > 0 ? (int) round((($oldPrice - $newPrice) / $oldPrice) * 100) : 0;
                 $maxDiscountPercent = max($maxDiscountPercent, $discountPercent);
 
                 $payload[] = [
-                    'title' => (string) $product?->getTitle(),
-                    'image' => $product?->getCoverImage(),
+                    'title' => (string) $product->getTitle(),
+                    'image' => $product->getCoverImage(),
                     'oldPrice' => $oldPrice,
                     'newPrice' => $newPrice,
                     'discountPercent' => $discountPercent,
@@ -91,6 +102,11 @@ final class CartPriceDropCommand extends Command
 
                 $basketItem->setPriceDropNotifiedAt(new DateTime());
             }
+
+            if ([] === $payload) {
+                continue;
+            }
+
             $this->em->flush();
 
             $this->bus->dispatch(new CartPriceDropMessage(

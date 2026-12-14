@@ -67,7 +67,8 @@ class WishlistReminderMessageHandler extends MessageHandlerParentClass
                 'VARIANT' => $item['variant'],
             ], $message->items),
             'ITEMS_COUNT' => count($message->items),
-            'WISHLIST_URL' => $this->frontendURL . '/wishlist',
+            // TODO: no standalone /cart or /wishlist route exists on the storefront (they're drawer components) — links to the homepage until a real route or deep-link mechanism exists.
+            'WISHLIST_URL' => $this->frontendURL,
             'CURRENCY' => $this->currency,
             'STORE_TAGLINE' => $this->websiteTagline,
             'COMPANY_ADDRESS' => $this->companyAddress,

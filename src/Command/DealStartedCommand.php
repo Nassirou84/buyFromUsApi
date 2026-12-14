@@ -67,6 +67,12 @@ final class DealStartedCommand extends Command
             foreach ($campaign->getItems() as $dealItem) {
                 $product = $dealItem->getProduct();
 
+                if (!$dealItem->isAvailableFor(1, $now)) {
+                    // The campaign isn't actually live anymore, or this item is already sold out: don't
+                    // announce a deal price nobody will actually get.
+                    continue;
+                }
+
                 /** @var array<int, array{user: User, sourceLabel: string}> $tagged */
                 $tagged = [];
                 foreach ($this->basketItemRepository->findUsersWithProductInBasket($product) as $user) {

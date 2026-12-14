@@ -95,7 +95,7 @@ final class PersonalizedRecommendationsCommand extends Command
                 $items[] = [
                     'title' => (string) ($card['title'] ?? ''),
                     'image' => $card['coverImage'] ?? null,
-                    'price' => $card['effectivePrice'] ?? null,
+                    'price' => $card['dealPrice'] ?? $card['actualPrice'] ?? null,
                     'variant' => null,
                 ];
             }

@@ -88,19 +88,25 @@ class OrderRepository extends ServiceEntityRepository
     }
 
     /**
-     * Orders delivered at or before the given date (e.g. "now() - 5 days" for the review-request command).
+     * Orders delivered at or before the given date (e.g. "now() - 5 days" for the review-request command),
+     * optionally bounded to those delivered after $after too, so a years-old order that never got rated
+     * doesn't keep matching forever.
      *
      * @return list<Order>
      */
-    public function findDeliveredBefore(DateTimeInterface $before): array
+    public function findDeliveredBefore(DateTimeInterface $before, ?DateTimeInterface $after = null): array
     {
-        /** @var list<Order> $orders */
-        $orders = $this->createQueryBuilder('o')
+        $qb = $this->createQueryBuilder('o')
             ->andWhere('o.deliveredAt IS NOT NULL')
             ->andWhere('o.deliveredAt <= :before')
-            ->setParameter('before', $before)
-            ->getQuery()
-            ->getResult();
+            ->setParameter('before', $before);
+
+        if (null !== $after) {
+            $qb->andWhere('o.deliveredAt > :after')->setParameter('after', $after);
+        }
+
+        /** @var list<Order> $orders */
+        $orders = $qb->getQuery()->getResult();
 
         return $orders;
     }
