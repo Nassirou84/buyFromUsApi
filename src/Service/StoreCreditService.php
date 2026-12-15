@@ -27,8 +27,9 @@ class StoreCreditService
     ?User $creditedBy = null,
     ?ProductReturn $productReturn = null,
     ?string $orderUid = null,
+    string $action = CreditTrail::ACTION_CREDIT,
   ): CreditTrail {
-    return $this->entityManagerInterface->wrapInTransaction(function () use ($user, $amount, $creditedBy, $productReturn, $orderUid): CreditTrail {
+    return $this->entityManagerInterface->wrapInTransaction(function () use ($user, $amount, $creditedBy, $productReturn, $orderUid, $action): CreditTrail {
       $this->entityManagerInterface->refresh($user, LockMode::PESSIMISTIC_WRITE);
 
       $balanceAfter = ($user->getCreditBalance() ?? 0) + $amount;
@@ -38,7 +39,7 @@ class StoreCreditService
       $creditTrail->setCustomer($user);
       $creditTrail->setAmount($amount);
       $creditTrail->setCreatedAt(new \DateTime());
-      $creditTrail->setAction(CreditTrail::ACTION_CREDIT);
+      $creditTrail->setAction($action);
       $creditTrail->setCreditedBy($creditedBy);
       $creditTrail->setProductReturn($productReturn);
       $creditTrail->setBalanceAfter($balanceAfter);

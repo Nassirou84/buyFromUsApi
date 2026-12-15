@@ -67,6 +67,12 @@ class UserRepository extends ServiceEntityRepository implements PasswordUpgrader
      * Keeps only users without a staff role on $alias (a User alias of the query), so other queries,
      * on orders for instance, can count customers the same way the customer list does.
      */
+    /** Whether the user holds one of the staff roles (the users excludeStaff() leaves out). */
+    public static function isStaff(User $user): bool
+    {
+        return [] !== array_intersect(self::STAFF_ROLES, $user->getRoles());
+    }
+
     public static function excludeStaff(QueryBuilder $queryBuilder, string $alias): QueryBuilder
     {
         foreach (self::STAFF_ROLES as $index => $role) {

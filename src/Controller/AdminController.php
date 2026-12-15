@@ -85,6 +85,29 @@ final class AdminController extends AbstractController
         return new JsonResponse(['success' => true, 'id' => $admin->getId(), 'isGrantedAccess' => $admin->isGrantedAccess()]);
     }
 
+    #[Route('/{id}/toggle-driver-access', name: 'app_admin_toggle_driver_access', requirements: ['id' => '\d+'], methods: ['PATCH'])]
+    public function toggleDriverAccess(
+        int $id,
+        UserService $userService
+    ): Response {
+        $user = $this->getUser();
+        if (!$user) {
+            return new JsonResponse(['error' => 'not_authenticated'], JsonResponse::HTTP_UNAUTHORIZED);
+        }
+        if (in_array(User::ROLE_SUPER_ADMIN, $user->getRoles(), true) === false) {
+            return new JsonResponse(['error' => 'not_super_admin'], JsonResponse::HTTP_FORBIDDEN);
+        }
+
+        $driver = $userService->findUserById($id);
+        if (!$driver || !in_array(User::ROLE_DRIVER, $driver->getRoles(), true)) {
+            return new JsonResponse(['error' => 'driver_not_found'], JsonResponse::HTTP_NOT_FOUND);
+        }
+
+        $driver = $userService->toggleDriverAccess($driver);
+
+        return new JsonResponse(['success' => true, 'id' => $driver->getId(), 'isGrantedAccess' => $driver->isGrantedAccess()]);
+    }
+
     #[Route('/{id}/send-reset-link', name: 'app_admin_send_reset_link', requirements: ['id' => '\d+'], methods: ['POST'])]
     public function sendResetLink(
         int $id,

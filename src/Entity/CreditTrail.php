@@ -10,6 +10,8 @@ class CreditTrail
 {
     const ACTION_CREDIT = 'refund';
     const ACTION_DEBIT = 'purchase';
+    /** Good faith credit given by an admin from the manager (see GoodwillCreditService). */
+    const ACTION_GOODWILL = 'goodwill';
 
     #[ORM\Id]
     #[ORM\GeneratedValue]

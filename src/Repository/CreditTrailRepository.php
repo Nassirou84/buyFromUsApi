@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\CreditTrail;
+use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -14,6 +15,22 @@ class CreditTrailRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, CreditTrail::class);
+    }
+
+    /** Whether the customer received a credit of this action at or after $since. */
+    public function hasCreditSince(User $customer, string $action, \DateTimeInterface $since): bool
+    {
+        return null !== $this->createQueryBuilder('c')
+            ->select('c.id')
+            ->andWhere('c.customer = :customer')
+            ->andWhere('c.action = :action')
+            ->andWhere('c.createdAt >= :since')
+            ->setParameter('customer', $customer)
+            ->setParameter('action', $action)
+            ->setParameter('since', $since)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
     }
 
 //    /**

@@ -118,8 +118,8 @@ class RefreshTokenCookieFactory
             ->withExpires(new DateTimeImmutable('+30 days'))
             ->withPath('/')
             ->withHttpOnly(true)
-            ->withSecure($this->isSecureEnvironment())
-            ->withSameSite($this->isSecureEnvironment() ? Cookie::SAMESITE_NONE : Cookie::SAMESITE_LAX);
+            ->withSecure($this->isSecureConnection())
+            ->withSameSite($this->isSecureConnection() ? Cookie::SAMESITE_NONE : Cookie::SAMESITE_LAX);
     }
 
     /**
@@ -132,17 +132,20 @@ class RefreshTokenCookieFactory
             name: 'refresh_token',
             path: '/',
             domain: null,
-            secure: $this->isSecureEnvironment(),
-            sameSite: $this->isSecureEnvironment() ? Cookie::SAMESITE_NONE : Cookie::SAMESITE_LAX,
+            secure: $this->isSecureConnection(),
+            sameSite: $this->isSecureConnection() ? Cookie::SAMESITE_NONE : Cookie::SAMESITE_LAX,
         );
     }
 
     /**
-     * SameSite=None requires Secure, which requires HTTPS — only true in production,
-     * where the storefront calls the API cross-origin. Local/test run over plain HTTP.
+     * SameSite=None requires Secure, which requires HTTPS. Whether that applies depends on
+     * how THIS request actually arrived, not the environment name: local dev also runs over
+     * HTTPS (symfony server:start's local cert), and a frontend calling it cross-site (e.g.
+     * a plain-HTTP origin, under schemeful same-site) needs SameSite=None just as much as
+     * production does, or the browser never attaches the cookie to the refresh request.
      */
-    private function isSecureEnvironment(): bool
+    private function isSecureConnection(): bool
     {
-        return 'prod' === $this->environment;
+        return $this->requestStack->getCurrentRequest()?->isSecure() ?? ('prod' === $this->environment);
     }
 }

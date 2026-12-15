@@ -240,6 +240,60 @@ class AuthController extends AbstractController
     // return $response;
   }
 
+  // Driver login: no 2FA at all, gated on ROLE_DRIVER and isGrantedAccess (see UserService::toggleDriverAccess).
+  #[Route('/api/driver_login', name: 'api_driver_login', methods: ['POST', 'OPTIONS'])]
+  public function driverLogin(
+    Request $request,
+    UserRepository $userRepository,
+    UserPasswordHasherInterface $passwordHasher,
+    TrustedDeviceService $trustedDeviceService,
+  ): JsonResponse {
+    $data = json_decode($request->getContent(), true);
+    $email = $data['email'] ?? '';
+    $password = $data['password'] ?? '';
+
+    if ($this->rateLimiter->tooManyAttempts('login_' . $email, 10)) {
+      return $this->json(['message' => 'Too many login attempts. Please try again later.'], 429);
+    }
+
+    $user = $userRepository->findOneBy(['email' => $email]);
+
+    if (!$user || !$passwordHasher->isPasswordValid($user, $password)) {
+      $this->rateLimiter->hit('login_' . $email, 900);
+
+      return $this->json(['message' => 'Invalid credentials'], 401);
+    }
+
+    if (!in_array(User::ROLE_DRIVER, $user->getRoles(), true)) {
+      return $this->json(['message' => 'Access denied. Drivers only.'], 403);
+    }
+
+    if (!$user->isGrantedAccess()) {
+      return $this->json(['message' => 'Access denied. Ask an admin to grant access.'], 403);
+    }
+
+    if ($trustedDeviceService->isBannedDeviceFor($request, $user->getEmail())) {
+      return $this->json([
+        'success' => false,
+        'message' => 'This device has been banned and can no longer sign in to this account.',
+      ], 403);
+    }
+
+    $user->setLastLoginAt(new DateTime());
+    $this->entityManager->flush();
+
+    $accessToken = $this->jwtManager->create($user);
+    $refreshTokenString = $this->refreshTokenCookieFactory->createForUser($user);
+    $normalizedUser = $this->objectNormalizer->normalize($user, null, ['groups' => ['user:read', 'user:login:read']]);
+
+    return $this->refreshTokenCookieFactory->respond($request, [
+      'success' => true,
+      'message' => 'Authentication successful',
+      'access_token' => $accessToken,
+      'user' => $normalizedUser,
+    ], $refreshTokenString);
+  }
+
   #[Route('/api/2fa/verify', name: 'api_2fa_verify', methods: ['POST', 'OPTIONS'])]
   public function verify2FA(Request $request, AuthCodeService $authCodeService, TrustedDeviceService $trustedDeviceService): JsonResponse
   {
