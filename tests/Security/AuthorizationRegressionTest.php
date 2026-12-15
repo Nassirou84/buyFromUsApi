@@ -590,6 +590,25 @@ final class AuthorizationRegressionTest extends WebTestCase
         self::assertSame('gnf', $provider->getCurrency());
     }
 
+    public function testDriverAssignDeliveriesListIsScopedToTheLoggedInDriver(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $driverA = $this->createUser('driver-a-scope@test.com');
+        $driverA->setRoles(['ROLE_USER', 'ROLE_DRIVER']);
+        $driverB = $this->createUser('driver-b-scope@test.com');
+        $driverB->setRoles(['ROLE_USER', 'ROLE_DRIVER']);
+        $em->flush();
+
+        // Driver A can read their own list.
+        $this->client->loginUser($driverA);
+        $this->json('GET', '/api/driver/' . $driverA->getId() . '/assign-deliveries', []);
+        self::assertResponseIsSuccessful();
+
+        // Driver A cannot read driver B's list by swapping the path id.
+        $this->json('GET', '/api/driver/' . $driverB->getId() . '/assign-deliveries', []);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     private function createUser(string $email): User
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
