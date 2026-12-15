@@ -9,6 +9,7 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Link;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\Metadata\Put;
+use App\DataProvider\DriverTodayAssignDeliveriesProvider;
 use App\Entity\User;
 use App\Repository\AssignDeliveryRepository;
 use Doctrine\ORM\Mapping as ORM;
@@ -30,6 +31,13 @@ use Symfony\Component\Serializer\Attribute\SerializedName;
             // number, recipient name and address. Using the full `order:read`
             // group here eager-loads the order's products/payments relations
             // and blows past API Platform's max_joins limit.
+            normalizationContext: ['groups' => ['assignDelivery:driver']],
+        ),
+        new GetCollection(
+            security: "is_granted('ROLE_DRIVER')",
+            uriTemplate: '/driver/assign-deliveries/today',
+            provider: DriverTodayAssignDeliveriesProvider::class,
+            paginationEnabled: false,
             normalizationContext: ['groups' => ['assignDelivery:driver']],
         ),
         new Get(),
