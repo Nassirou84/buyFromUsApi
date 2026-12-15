@@ -609,6 +609,22 @@ final class AuthorizationRegressionTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function testDriverAssignDeliveriesListRejectsAnonymousAndNonDriverEvenAtTheirOwnId(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $customer = $this->createUser('customer-scope@test.com');
+        $em->flush();
+
+        // Anonymous must get 401, not a 500 from evaluating user.getId() on null.
+        $this->json('GET', '/api/driver/' . $customer->getId() . '/assign-deliveries', []);
+        self::assertResponseStatusCodeSame(401);
+
+        // A plain customer whose id happens to match the path must still be rejected: ROLE_DRIVER is required too.
+        $this->client->loginUser($customer);
+        $this->json('GET', '/api/driver/' . $customer->getId() . '/assign-deliveries', []);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     private function createUser(string $email): User
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);

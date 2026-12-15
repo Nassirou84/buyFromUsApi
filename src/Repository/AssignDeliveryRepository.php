@@ -24,10 +24,10 @@ class AssignDeliveryRepository extends ServiceEntityRepository
     {
         return $this->createQueryBuilder('a')
             ->andWhere('a.driver = :driver')
-            ->andWhere('a.scheduledFor > :today')
+            ->andWhere('a.scheduledFor >= :tomorrow')
             ->andWhere('a.isCompleted = false')
             ->setParameter('driver', $driver)
-            ->setParameter('today', new DateTime('tomorrow'))
+            ->setParameter('tomorrow', new DateTime('tomorrow'))
             ->orderBy('a.scheduledFor', 'ASC')
             ->getQuery()
             ->getResult();

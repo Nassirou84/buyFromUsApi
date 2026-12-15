@@ -21,7 +21,7 @@ use Symfony\Component\Serializer\Attribute\SerializedName;
 #[ApiResource(
     operations: [
         new GetCollection(
-            security: "is_granted('ROLE_ADMIN') or user.getId() == driver",
+            security: "is_granted('ROLE_ADMIN') or (is_granted('ROLE_DRIVER') and user.getId() == driver)",
             uriTemplate: '/driver/{driver}/assign-deliveries',
             uriVariables: [
                 'driver' => new Link(

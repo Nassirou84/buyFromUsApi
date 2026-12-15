@@ -104,4 +104,25 @@ final class AssignDeliveryRepositoryTest extends KernelTestCase
 
         self::assertSame([$newer->getId(), $older->getId()], array_map(static fn (AssignDelivery $r) => $r->getId(), $result));
     }
+
+    public function testFindUpcomingForDriverIncludesExactlyMidnightTomorrow(): void
+    {
+        $midnightTomorrow = $this->scheduleRun($this->driverA, 'tomorrow', completed: false);
+        $this->em->flush();
+
+        $result = $this->repository->findUpcomingForDriver($this->driverA);
+
+        self::assertSame([$midnightTomorrow->getId()], array_map(static fn (AssignDelivery $r) => $r->getId(), $result));
+    }
+
+    public function testFindTodayForDriverIncludesTheLastMomentOfTodayButNotMidnightTomorrow(): void
+    {
+        $lastMomentOfToday = $this->scheduleRun($this->driverA, 'today 23:59:59', completed: false);
+        $this->scheduleRun($this->driverA, 'tomorrow', completed: false); // midnight tomorrow, not today
+        $this->em->flush();
+
+        $result = $this->repository->findTodayForDriver($this->driverA);
+
+        self::assertSame([$lastMomentOfToday->getId()], array_map(static fn (AssignDelivery $r) => $r->getId(), $result));
+    }
 }
