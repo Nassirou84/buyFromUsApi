@@ -67,7 +67,7 @@ final class AssignDeliveryRepositoryTest extends KernelTestCase
 
         $result = $this->repository->findUpcomingForDriver($this->driverA);
 
-        self::assertSame([$sooner->getId(), $later->getId()], array_map(fn (AssignDelivery $r) => $r->getId(), $result));
+        self::assertSame([$sooner->getId(), $later->getId()], array_map(static fn (AssignDelivery $r) => $r->getId(), $result));
     }
 
     public function testFindTodayForDriverIncludesAnyCompletionStateAndAllTypes(): void
@@ -84,7 +84,7 @@ final class AssignDeliveryRepositoryTest extends KernelTestCase
         self::assertCount(2, $result);
         self::assertEqualsCanonicalizing(
             [$pending->getId(), $done->getId()],
-            array_map(fn (AssignDelivery $r) => $r->getId(), $result),
+            array_map(static fn (AssignDelivery $r) => $r->getId(), $result),
         );
     }
 
@@ -102,6 +102,6 @@ final class AssignDeliveryRepositoryTest extends KernelTestCase
 
         $result = $this->repository->createCompletedForDriverQueryBuilder($this->driverA)->getQuery()->getResult();
 
-        self::assertSame([$newer->getId(), $older->getId()], array_map(fn (AssignDelivery $r) => $r->getId(), $result));
+        self::assertSame([$newer->getId(), $older->getId()], array_map(static fn (AssignDelivery $r) => $r->getId(), $result));
     }
 }

@@ -9,6 +9,7 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Link;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\Metadata\Put;
+use App\DataProvider\DriverCompletedAssignDeliveriesProvider;
 use App\DataProvider\DriverTodayAssignDeliveriesProvider;
 use App\DataProvider\DriverUpcomingAssignDeliveriesProvider;
 use App\Entity\User;
@@ -46,6 +47,13 @@ use Symfony\Component\Serializer\Attribute\SerializedName;
             uriTemplate: '/driver/assign-deliveries/upcoming',
             provider: DriverUpcomingAssignDeliveriesProvider::class,
             paginationEnabled: false,
+            normalizationContext: ['groups' => ['assignDelivery:driver']],
+        ),
+        new GetCollection(
+            security: "is_granted('ROLE_DRIVER')",
+            uriTemplate: '/driver/assign-deliveries/completed',
+            provider: DriverCompletedAssignDeliveriesProvider::class,
+            paginationItemsPerPage: 20,
             normalizationContext: ['groups' => ['assignDelivery:driver']],
         ),
         new Get(),

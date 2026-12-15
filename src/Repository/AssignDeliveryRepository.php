@@ -4,6 +4,7 @@ namespace App\Repository;
 
 use App\Entity\AssignDelivery;
 use App\Entity\User;
+use DateTime;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
@@ -26,7 +27,7 @@ class AssignDeliveryRepository extends ServiceEntityRepository
             ->andWhere('a.scheduledFor > :today')
             ->andWhere('a.isCompleted = false')
             ->setParameter('driver', $driver)
-            ->setParameter('today', new \DateTime('tomorrow'))
+            ->setParameter('today', new DateTime('tomorrow'))
             ->orderBy('a.scheduledFor', 'ASC')
             ->getQuery()
             ->getResult();
@@ -40,8 +41,8 @@ class AssignDeliveryRepository extends ServiceEntityRepository
             ->andWhere('a.scheduledFor >= :start')
             ->andWhere('a.scheduledFor < :end')
             ->setParameter('driver', $driver)
-            ->setParameter('start', new \DateTime('today'))
-            ->setParameter('end', new \DateTime('tomorrow'))
+            ->setParameter('start', new DateTime('today'))
+            ->setParameter('end', new DateTime('tomorrow'))
             ->orderBy('a.scheduledFor', 'ASC')
             ->getQuery()
             ->getResult();

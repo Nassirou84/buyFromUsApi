@@ -115,4 +115,29 @@ final class DriverAssignDeliveriesTest extends WebTestCase
         self::assertSame(200, $status);
         self::assertSame([$sooner->getId(), $later->getId()], array_column($data, 'id'));
     }
+
+    public function testCompletedRequiresDriverRole(): void
+    {
+        self::assertSame(401, $this->request('/api/driver/assign-deliveries/completed', null)[0]);
+        self::assertSame(403, $this->request('/api/driver/assign-deliveries/completed', $this->customer())[0]);
+    }
+
+    public function testCompletedIsNewestFirstScopedToDriverAndExcludesOpenRuns(): void
+    {
+        $driver = $this->driver();
+        $other = $this->driver('other@test.com');
+        $older = $this->driverRun($driver, '-5 days', completed: true);
+        $newer = $this->driverRun($driver, '-1 day', completed: true, type: AssignDelivery::TYPE_RETURN_COLLECTION);
+        $this->driverRun($driver, '+1 day', completed: false); // not completed
+        $this->driverRun($other, '-1 day', completed: true); // other driver
+        $this->em()->flush();
+        $older->setCompletedAt(new DateTime('-5 days'));
+        $newer->setCompletedAt(new DateTime('-1 day'));
+        $this->em()->flush();
+
+        [$status, $data] = $this->request('/api/driver/assign-deliveries/completed', $driver);
+
+        self::assertSame(200, $status);
+        self::assertSame([$newer->getId(), $older->getId()], array_column($data, 'id'));
+    }
 }
