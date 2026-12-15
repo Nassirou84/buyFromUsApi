@@ -48,7 +48,7 @@ final class ProductReturnService
    *
    * @param array<int, array{uid?: string}> $returns
    */
-  public function batchAssignReturnCollection(array $returns, User $driver): int
+  public function batchAssignReturnCollection(array $returns, User $driver, \DateTime $scheduledFor): int
   {
     $processed = 0;
     foreach ($returns as $returnData) {
@@ -69,6 +69,7 @@ final class ProductReturnService
       $assignment->setIsStarted(false);
       $assignment->setIsCompleted(false);
       $assignment->setDeliveryPin((string) random_int(100000, 999999));
+      $assignment->setScheduledFor($scheduledFor);
       $return->addAssignDelivery($assignment);
 
       $this->entityManagerInterface->persist($assignment);
@@ -290,7 +291,7 @@ final class ProductReturnService
    * been collected (the return is no longer initiated) and can only be sent back once.
    * The assignment is linked to the return too, so the driver gets the order address.
    */
-  public function sendBackReturnItem(ProductReturnItem $item, User $driver): AssignDelivery
+  public function sendBackReturnItem(ProductReturnItem $item, User $driver, \DateTime $scheduledFor): AssignDelivery
   {
     $return = $item->getProductReturn();
     if (!$return || $return->getStatus() === ProductReturnStatusEnum::INITIATED->value) {
@@ -309,6 +310,7 @@ final class ProductReturnService
     $assignment->setIsStarted(false);
     $assignment->setIsCompleted(false);
     $assignment->setDeliveryPin((string) random_int(100000, 999999));
+    $assignment->setScheduledFor($scheduledFor);
     $return->addAssignDelivery($assignment);
     $item->addAssignDelivery($assignment);
 

@@ -11,6 +11,7 @@ use App\Repository\ProductReturnRepository;
 use App\Repository\UserRepository;
 use App\Service\ProductReturnService;
 use App\Service\QrcodeGeneratorService;
+use DateTime;
 use InvalidArgumentException;
 use LogicException;
 use RuntimeException;
@@ -296,8 +297,17 @@ final class ProductReturnController extends AbstractController
             return new JsonResponse(['error' => 'user_is_not_driver'], Response::HTTP_BAD_REQUEST);
         }
 
+        $redeliveryDate = $requestData['redelivery_date'] ?? null;
+        if (!is_string($redeliveryDate) || '' === trim($redeliveryDate)) {
+            return new JsonResponse(['error' => 'redelivery_date_is_required'], Response::HTTP_BAD_REQUEST);
+        }
+        $scheduledRedeliveryAt = DateTime::createFromFormat('Y-m-d', $redeliveryDate);
+        if (!$scheduledRedeliveryAt) {
+            return new JsonResponse(['error' => 'invalid_redelivery_date'], Response::HTTP_BAD_REQUEST);
+        }
+
         try {
-            $productReturnService->sendBackReturnItem($item, $driver);
+            $productReturnService->sendBackReturnItem($item, $driver, $scheduledRedeliveryAt);
         } catch (LogicException $e) {
             // item_not_collected / item_not_rejected / item_already_sent_back
             return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
