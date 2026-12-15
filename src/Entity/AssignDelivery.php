@@ -10,6 +10,7 @@ use ApiPlatform\Metadata\Link;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\Metadata\Put;
 use App\DataProvider\DriverTodayAssignDeliveriesProvider;
+use App\DataProvider\DriverUpcomingAssignDeliveriesProvider;
 use App\Entity\User;
 use App\Repository\AssignDeliveryRepository;
 use Doctrine\ORM\Mapping as ORM;
@@ -37,6 +38,13 @@ use Symfony\Component\Serializer\Attribute\SerializedName;
             security: "is_granted('ROLE_DRIVER')",
             uriTemplate: '/driver/assign-deliveries/today',
             provider: DriverTodayAssignDeliveriesProvider::class,
+            paginationEnabled: false,
+            normalizationContext: ['groups' => ['assignDelivery:driver']],
+        ),
+        new GetCollection(
+            security: "is_granted('ROLE_DRIVER')",
+            uriTemplate: '/driver/assign-deliveries/upcoming',
+            provider: DriverUpcomingAssignDeliveriesProvider::class,
             paginationEnabled: false,
             normalizationContext: ['groups' => ['assignDelivery:driver']],
         ),

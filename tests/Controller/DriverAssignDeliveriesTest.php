@@ -91,4 +91,28 @@ final class DriverAssignDeliveriesTest extends WebTestCase
         self::assertSame(200, $status);
         self::assertEqualsCanonicalizing([$pending->getId(), $done->getId()], array_column($data, 'id'));
     }
+
+    public function testUpcomingRequiresDriverRole(): void
+    {
+        self::assertSame(401, $this->request('/api/driver/assign-deliveries/upcoming', null)[0]);
+        self::assertSame(403, $this->request('/api/driver/assign-deliveries/upcoming', $this->customer())[0]);
+    }
+
+    public function testUpcomingExcludesTodayCompletedUnscheduledAndOtherDriversOrderedSoonestFirst(): void
+    {
+        $driver = $this->driver();
+        $other = $this->driver('other@test.com');
+        $sooner = $this->driverRun($driver, '+1 day', completed: false);
+        $later = $this->driverRun($driver, '+5 days', completed: false, type: AssignDelivery::TYPE_REDELIVERY_RETURN_ITEM);
+        $this->driverRun($driver, 'today', completed: false); // today, not upcoming
+        $this->driverRun($driver, '+2 days', completed: true); // completed, not upcoming
+        $this->driverRun($driver, null, completed: false); // unscheduled
+        $this->driverRun($other, '+1 day', completed: false); // other driver
+        $this->em()->flush();
+
+        [$status, $data] = $this->request('/api/driver/assign-deliveries/upcoming', $driver);
+
+        self::assertSame(200, $status);
+        self::assertSame([$sooner->getId(), $later->getId()], array_column($data, 'id'));
+    }
 }
