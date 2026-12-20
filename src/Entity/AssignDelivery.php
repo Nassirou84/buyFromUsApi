@@ -14,6 +14,7 @@ use App\DataProvider\DriverTodayAssignDeliveriesProvider;
 use App\DataProvider\DriverUpcomingAssignDeliveriesProvider;
 use App\Entity\User;
 use App\Repository\AssignDeliveryRepository;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Groups;
 use Symfony\Component\Serializer\Attribute\SerializedName;
@@ -72,6 +73,9 @@ class AssignDelivery
     const TYPE_RETURN_COLLECTION = 'return_collection';
     const TYPE_REDELIVERY_RETURN_ITEM = 'redelivery_return_item';
 
+    const COLLECTED_BY_SELF = 'self';
+    const COLLECTED_BY_SOMEONE_ELSE = 'someone_else';
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
@@ -118,7 +122,7 @@ class AssignDelivery
     private ?string $deliveryPin = null;
 
     #[ORM\Column(nullable: true)]
-    #[Groups(['assignDelivery:read', 'assignDelivery:write', 'order:read'])]
+    #[Groups(['assignDelivery:read', 'assignDelivery:write', 'order:read', 'assignDelivery:driver'])]
     private ?\DateTime $estimatedArrivalTime = null;
 
     /** Date the admin scheduled this delivery for, chosen when assigning the order to a driver. */
@@ -137,6 +141,20 @@ class AssignDelivery
     #[ORM\ManyToOne(inversedBy: 'assignDeliveries')]
     #[Groups(['assignDelivery:read', 'assignDelivery:driver'])]
     private ?ProductReturnItem $productReturnItem = null;
+
+    #[ORM\Column(type: Types::INTEGER, nullable: true)]
+    #[Groups(['assignDelivery:driver'])]
+    private ?int $deliveryOrder = null;
+
+    #[ORM\Column(length: 255, nullable: true)]
+    #[Groups(['assignDelivery:driver'])]
+    private ?string $itinaryId = null;
+
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $statusToken = null;
+
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $collectedBy = null;
 
     public function __construct()
     {
@@ -321,6 +339,54 @@ class AssignDelivery
     public function setProductReturnItem(?ProductReturnItem $productReturnItem): static
     {
         $this->productReturnItem = $productReturnItem;
+
+        return $this;
+    }
+
+    public function getDeliveryOrder(): ?int
+    {
+        return $this->deliveryOrder;
+    }
+
+    public function setDeliveryOrder(?int $deliveryOrder): static
+    {
+        $this->deliveryOrder = $deliveryOrder;
+
+        return $this;
+    }
+
+    public function getItinaryId(): ?string
+    {
+        return $this->itinaryId;
+    }
+
+    public function setItinaryId(?string $itinaryId): static
+    {
+        $this->itinaryId = $itinaryId;
+
+        return $this;
+    }
+
+    public function getStatusToken(): ?string
+    {
+        return $this->statusToken;
+    }
+
+    public function setStatusToken(?string $statusToken): static
+    {
+        $this->statusToken = $statusToken;
+
+        return $this;
+    }
+
+    public function getCollectedBy(): ?string
+    {
+        return $this->collectedBy;
+    }
+
+    public function setCollectedBy(?string $collectedBy): static
+    {
+        $this->collectedBy = $collectedBy;
 
         return $this;
     }

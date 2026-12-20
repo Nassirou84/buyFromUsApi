@@ -293,10 +293,18 @@ final class ProductController extends AbstractController
         if (!$productUid || $newPrice === null) {
             return new JsonResponse(['error' => 'Invalid data'], 400);
         }
+        // Optional new source cost (usdPrice), typed in or scraped from the source in the manager's price modal.
+        $usdPrice = $data['usdPrice'] ?? null;
+        if (null !== $usdPrice && (!is_numeric($usdPrice) || (float) $usdPrice <= 0)) {
+            return new JsonResponse(['error' => 'Invalid data'], 400);
+        }
 
         $product = $productRepository->findOneBy(['uid' => $productUid]);
         if (!$product) {
             return new JsonResponse(['error' => 'Product not found'], 404);
+        }
+        if (null !== $usdPrice) {
+            $product->setUsdPrice((float) $usdPrice);
         }
 
         $actualPrice = $product->getFullPrice();
