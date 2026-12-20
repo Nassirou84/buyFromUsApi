@@ -1012,6 +1012,81 @@ final class OrderService
         }
     }
 
+    /**
+     * Completes a driver's delivery: checks the pin the recipient gives the driver, records
+     * who signed for it, and moves the order to `delivered`. Only for assign deliveries of
+     * type {@see AssignDelivery::TYPE_DELIVERY} -- return collections and redeliveries are
+     * completed elsewhere.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function completeDelivery(AssignDelivery $assignDelivery, array $data): AssignDelivery
+    {
+        if (AssignDelivery::TYPE_DELIVERY !== $assignDelivery->getType()) {
+            throw new \InvalidArgumentException('assign_delivery_is_not_a_delivery');
+        }
+
+        if (!$assignDelivery->isStarted()) {
+            throw new \LogicException('delivery_not_started');
+        }
+
+        if ($assignDelivery->isCompleted()) {
+            throw new \LogicException('delivery_already_completed');
+        }
+
+        $deliveryPin = $data['deliveryPin'] ?? null;
+        if (!is_string($deliveryPin) || '' === $deliveryPin || $deliveryPin !== $assignDelivery->getDeliveryPin()) {
+            throw new \InvalidArgumentException('invalid_delivery_pin');
+        }
+
+        $signedName = $data['signedName'] ?? null;
+        if (!is_string($signedName) || '' === trim($signedName)) {
+            throw new \InvalidArgumentException('signedName_is_required');
+        }
+
+        $collectedBy = $this->normalizeCollectedBy($data['collectedBy'] ?? null);
+
+        $order = $assignDelivery->getAssignOrder();
+        if (!$order instanceof Order) {
+            throw new \LogicException('assign_delivery_has_no_order');
+        }
+
+        $workflow = $this->workflowRegistry->get($order, 'order');
+        if (!$workflow->can($order, 'deliver_order')) {
+            throw new \LogicException('order_cannot_be_marked_delivered');
+        }
+
+        $assignDelivery->setSignedName(trim($signedName));
+        $assignDelivery->setCollectedBy($collectedBy);
+        $assignDelivery->setIsCompleted(true);
+        $assignDelivery->setCompletedAt(new \DateTime());
+
+        $workflow->apply($order, 'deliver_order');
+        $order->setUpdatedAt(new \DateTime());
+        $order->setDeliveredAt(new \DateTime());
+
+        $this->entityManager->persist($assignDelivery);
+        $this->entityManager->persist($order);
+        $this->entityManager->flush();
+
+        return $assignDelivery;
+    }
+
+    private function normalizeCollectedBy(mixed $collectedBy): string
+    {
+        if (!is_string($collectedBy)) {
+            throw new \InvalidArgumentException('collectedBy_is_required');
+        }
+
+        $normalized = strtolower(str_replace([' ', '_'], '', trim($collectedBy)));
+
+        return match ($normalized) {
+            'customer', 'self' => AssignDelivery::COLLECTED_BY_SELF,
+            'someoneelse' => AssignDelivery::COLLECTED_BY_SOMEONE_ELSE,
+            default => throw new \InvalidArgumentException('invalid_collectedBy_value'),
+        };
+    }
+
     public function getAdminSummary(): array
     {
         return $this->cache->get('admin_summary', function (ItemInterface $item) {

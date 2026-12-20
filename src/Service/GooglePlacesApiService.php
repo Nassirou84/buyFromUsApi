@@ -243,6 +243,75 @@ class GooglePlacesApiService
   }
 
   /**
+   * Coordinates for a free-text address (forward geocoding), mapped to the checkout's
+   * address fields. Returns null when Google finds no match.
+   *
+   * @return array{
+   *     formattedAddress: string,
+   *     street: ?string,
+   *     neighborhood: ?string,
+   *     city: ?string,
+   *     state: ?string,
+   *     country: ?string,
+   *     countryCode: ?string,
+   *     postalCode: ?string,
+   *     placeId: ?string,
+   *     lat: ?float,
+   *     lng: ?float,
+   * }|null
+   *
+   * @throws RuntimeException when Google can't be reached or answers an error
+   */
+  public function geocodeAddress(string $address, string $languageCode = self::DEFAULT_LANGUAGE): ?array
+  {
+    $address = trim($address);
+    if ('' === $address) {
+      return null;
+    }
+
+    $data = $this->request('GET', self::GEOCODE_URL, [
+      // The Geocoding API only takes the key as a query parameter (no header).
+      'query' => [
+        'address' => $address,
+        'language' => $languageCode,
+        'key' => $this->apiKey(),
+      ],
+    ]);
+
+    $status = $data['status'] ?? null;
+    if ('ZERO_RESULTS' === $status) {
+      return null;
+    }
+    if ('OK' !== $status) {
+      throw new RuntimeException(sprintf('google_geocode_error: %s %s', (string) $status, (string) ($data['error_message'] ?? '')));
+    }
+
+    // Results come most precise first (street address before city, region...).
+    $result = $data['results'][0] ?? null;
+    if (!is_array($result)) {
+      return null;
+    }
+
+    $components = [];
+    foreach ($result['address_components'] ?? [] as $component) {
+      foreach ($component['types'] ?? [] as $type) {
+        $components[$type] ??= ['long' => $component['long_name'] ?? null, 'short' => $component['short_name'] ?? null];
+      }
+    }
+
+    $lat = $result['geometry']['location']['lat'] ?? null;
+    $lng = $result['geometry']['location']['lng'] ?? null;
+
+    return $this->mapAddress(
+      $components,
+      (string) ($result['formatted_address'] ?? ''),
+      $result['place_id'] ?? null,
+      null !== $lat ? (float) $lat : null,
+      null !== $lng ? (float) $lng : null,
+    );
+  }
+
+  /**
    * Maps Google address components (Geocoding and Places shapes, normalized to
    * type => {long, short}) to the checkout fields.
    *

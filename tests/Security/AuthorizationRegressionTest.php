@@ -22,6 +22,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
  * Regression tests for the privilege-escalation / missing-authorization
@@ -171,6 +172,40 @@ final class AuthorizationRegressionTest extends WebTestCase
         $reloaded = $em->getRepository(PromoCode::class)->find($promoCode->getId());
         self::assertFalse($reloaded->isActive());
         self::assertLessThan(new \DateTime(), $reloaded->getExpiresAt());
+    }
+
+    public function testOnlySuperAdminCanToggleDriverAccess(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $driver = $this->createUser('driver-toggle@test.com');
+        $driver->setRoles(['ROLE_USER', 'ROLE_DRIVER'])->setIsGrantedAccess(false);
+        $admin = $this->createUser('admin-not-super@test.com');
+        $admin->setRoles(['ROLE_ADMIN']);
+        $superAdmin = $this->createUser('super-admin@test.com');
+        $superAdmin->setRoles(['ROLE_SUPER_ADMIN']);
+        $em->flush();
+
+        $this->json('PATCH', '/api/admin/' . $driver->getId() . '/toggle-driver-access', []);
+        self::assertResponseStatusCodeSame(401);
+
+        $this->client->loginUser($admin);
+        $this->json('PATCH', '/api/admin/' . $driver->getId() . '/toggle-driver-access', []);
+        self::assertResponseStatusCodeSame(403);
+
+        $this->client->loginUser($superAdmin);
+
+        // A non-driver target is rejected even for a super admin.
+        $this->json('PATCH', '/api/admin/' . $admin->getId() . '/toggle-driver-access', []);
+        self::assertResponseStatusCodeSame(404);
+
+        $this->json('PATCH', '/api/admin/' . $driver->getId() . '/toggle-driver-access', []);
+        self::assertResponseIsSuccessful();
+        $data = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertTrue($data['isGrantedAccess']);
+
+        $em->clear();
+        $reloaded = $em->getRepository(User::class)->find($driver->getId());
+        self::assertTrue($reloaded->isGrantedAccess());
     }
 
     public function testAnonymousCannotCancelOrder(): void
@@ -590,6 +625,41 @@ final class AuthorizationRegressionTest extends WebTestCase
         self::assertSame('gnf', $provider->getCurrency());
     }
 
+    public function testDriverAssignDeliveriesListIsScopedToTheLoggedInDriver(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $driverA = $this->createUser('driver-a-scope@test.com');
+        $driverA->setRoles(['ROLE_USER', 'ROLE_DRIVER']);
+        $driverB = $this->createUser('driver-b-scope@test.com');
+        $driverB->setRoles(['ROLE_USER', 'ROLE_DRIVER']);
+        $em->flush();
+
+        // Driver A can read their own list.
+        $this->client->loginUser($driverA);
+        $this->json('GET', '/api/driver/' . $driverA->getId() . '/assign-deliveries', []);
+        self::assertResponseIsSuccessful();
+
+        // Driver A cannot read driver B's list by swapping the path id.
+        $this->json('GET', '/api/driver/' . $driverB->getId() . '/assign-deliveries', []);
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    public function testDriverAssignDeliveriesListRejectsAnonymousAndNonDriverEvenAtTheirOwnId(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $customer = $this->createUser('customer-scope@test.com');
+        $em->flush();
+
+        // Anonymous must get 401, not a 500 from evaluating user.getId() on null.
+        $this->json('GET', '/api/driver/' . $customer->getId() . '/assign-deliveries', []);
+        self::assertResponseStatusCodeSame(401);
+
+        // A plain customer whose id happens to match the path must still be rejected: ROLE_DRIVER is required too.
+        $this->client->loginUser($customer);
+        $this->json('GET', '/api/driver/' . $customer->getId() . '/assign-deliveries', []);
+        self::assertResponseStatusCodeSame(403);
+    }
+
     private function createUser(string $email): User
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
@@ -718,6 +788,49 @@ final class AuthorizationRegressionTest extends WebTestCase
         $em->clear();
         self::assertSame(2, $em->find(DealCampaign::class, $live->getId())?->getClickCount());
         self::assertSame(0, $em->find(DealCampaign::class, $ended->getId())?->getClickCount());
+    }
+
+    public function testOnlyDriverCanUpdateOwnPasswordViaDriverEndpoint(): void
+    {
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $hasher = static::getContainer()->get(UserPasswordHasherInterface::class);
+
+        $driver = $this->createUser('driver-pw@test.com');
+        $driver->setRoles(['ROLE_USER', 'ROLE_DRIVER']);
+        $driver->setPassword($hasher->hashPassword($driver, 'CurrentPassw0rd!'));
+        $customer = $this->createUser('customer-pw@test.com');
+        $em->flush();
+
+        $this->json('POST', '/api/change_password/driver/update', [
+            'currentPassword' => 'CurrentPassw0rd!',
+            'newPassword' => 'NewPassw0rd!x',
+        ]);
+        self::assertResponseStatusCodeSame(401);
+
+        $this->client->loginUser($customer);
+        $this->json('POST', '/api/change_password/driver/update', [
+            'currentPassword' => 'x',
+            'newPassword' => 'NewPassw0rd!x',
+        ]);
+        self::assertResponseStatusCodeSame(403);
+
+        $this->client->loginUser($driver);
+        $this->json('POST', '/api/change_password/driver/update', [
+            'currentPassword' => 'WrongPassword!',
+            'newPassword' => 'NewPassw0rd!x',
+        ]);
+        self::assertResponseStatusCodeSame(400);
+
+        $this->json('POST', '/api/change_password/driver/update', [
+            'currentPassword' => 'CurrentPassw0rd!',
+            'newPassword' => 'NewPassw0rd!x',
+        ]);
+        self::assertResponseIsSuccessful();
+
+        $em->clear();
+        $reloaded = $em->getRepository(User::class)->find($driver->getId());
+        self::assertNotNull($reloaded);
+        self::assertTrue($hasher->isPasswordValid($reloaded, 'NewPassw0rd!x'));
     }
 
     private function createCollection(bool $active): ProductCollection

@@ -185,4 +185,40 @@ final class ChangePasswordController extends AbstractController
 
         return $this->json(['success' => true, 'message' => 'password_updated_successfully'], 200);
     }
+
+    #[Route('/driver/update', name: 'app_change_password_driver_update', methods: ['POST'])]
+    public function updateDriverPassword(
+        UserService $userService,
+        UserPasswordHasherInterface $passwordHasher,
+        Request $request,
+    ): JsonResponse {
+        $user = $this->getUser();
+        if (!$user instanceof User) {
+            return $this->json(['success' => false, 'error' => 'user_not_authenticated'], 401);
+        }
+
+        if (!$this->isGranted(User::ROLE_DRIVER)) {
+            return $this->json(['success' => false, 'error' => 'access_denied'], 403);
+        }
+
+        $data = json_decode($request->getContent(), true);
+        $currentPassword = is_array($data) ? ($data['currentPassword'] ?? null) : null;
+        $newPassword = is_array($data) ? ($data['newPassword'] ?? null) : null;
+
+        if (!is_string($currentPassword) || !is_string($newPassword) || '' === $currentPassword || '' === $newPassword) {
+            return $this->json(['success' => false, 'error' => 'current_password_and_new_password_are_required'], 400);
+        }
+
+        if (!$passwordHasher->isPasswordValid($user, $currentPassword)) {
+            return $this->json(['success' => false, 'error' => 'current_password_is_incorrect'], 400);
+        }
+
+        if ($currentPassword === $newPassword) {
+            return $this->json(['success' => false, 'error' => 'new_password_must_be_different_from_current_password'], 400);
+        }
+
+        $userService->updateUserPassword($user, $newPassword);
+
+        return $this->json(['success' => true, 'message' => 'password_updated_successfully'], 200);
+    }
 }

@@ -275,7 +275,7 @@ class ProductReturnItem
     /**
      * Send-back state shown on the return (null until the item is sent back).
      *
-     * @return array{driverName: string, isStarted: bool, isCompleted: bool, createdAt: ?\DateTime, completedAt: ?\DateTime}|null
+     * @return array{driverName: string, isStarted: bool, isCompleted: bool, createdAt: ?\DateTime, completedAt: ?\DateTime, scheduledFor: ?\DateTime}|null
      */
     #[Groups(['product_return:read'])]
     public function getRedelivery(): ?array
@@ -291,6 +291,7 @@ class ProductReturnItem
             'isCompleted' => (bool) $assignment->isCompleted(),
             'createdAt' => $assignment->getCreatedAt(),
             'completedAt' => $assignment->getCompletedAt(),
+            'scheduledFor' => $assignment->getScheduledFor(),
         ];
     }
 }

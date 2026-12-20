@@ -3,7 +3,10 @@
 namespace App\Repository;
 
 use App\Entity\AssignDelivery;
+use App\Entity\User;
+use DateTime;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -14,6 +17,44 @@ class AssignDeliveryRepository extends ServiceEntityRepository
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, AssignDelivery::class);
+    }
+
+    /** @return AssignDelivery[] */
+    public function findUpcomingForDriver(User $driver): array
+    {
+        return $this->createQueryBuilder('a')
+            ->andWhere('a.driver = :driver')
+            ->andWhere('a.scheduledFor >= :tomorrow')
+            ->andWhere('a.isCompleted = false')
+            ->setParameter('driver', $driver)
+            ->setParameter('tomorrow', new DateTime('tomorrow'))
+            ->orderBy('a.scheduledFor', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** @return AssignDelivery[] */
+    public function findTodayForDriver(User $driver): array
+    {
+        return $this->createQueryBuilder('a')
+            ->andWhere('a.driver = :driver')
+            ->andWhere('a.scheduledFor >= :start')
+            ->andWhere('a.scheduledFor < :end')
+            ->setParameter('driver', $driver)
+            ->setParameter('start', new DateTime('today'))
+            ->setParameter('end', new DateTime('tomorrow'))
+            ->orderBy('a.scheduledFor', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    public function createCompletedForDriverQueryBuilder(User $driver): QueryBuilder
+    {
+        return $this->createQueryBuilder('a')
+            ->andWhere('a.driver = :driver')
+            ->andWhere('a.isCompleted = true')
+            ->setParameter('driver', $driver)
+            ->orderBy('a.completedAt', 'DESC');
     }
 
 //    /**

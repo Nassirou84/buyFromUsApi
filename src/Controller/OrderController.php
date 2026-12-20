@@ -464,7 +464,15 @@ final class OrderController extends AbstractController
         if (!in_array(User::ROLE_DRIVER, $driver->getRoles(), true)) {
             return new JsonResponse(['error' => 'user_is_not_driver'], JsonResponse::HTTP_BAD_REQUEST);
         }
-        $processed = $productReturnService->batchAssignReturnCollection($requestData['returns'], $driver);
+        $collectionDate = $requestData['collection_date'] ?? null;
+        if (!is_string($collectionDate) || '' === trim($collectionDate)) {
+            return new JsonResponse(['error' => 'collection_date_is_required'], JsonResponse::HTTP_BAD_REQUEST);
+        }
+        $scheduledCollectionAt = DateTime::createFromFormat('Y-m-d', $collectionDate);
+        if (!$scheduledCollectionAt) {
+            return new JsonResponse(['error' => 'invalid_collection_date'], JsonResponse::HTTP_BAD_REQUEST);
+        }
+        $processed = $productReturnService->batchAssignReturnCollection($requestData['returns'], $driver, $scheduledCollectionAt);
 
         return new JsonResponse(['message' => 'batch_return_collection_assigned', 'processed' => $processed]);
     }

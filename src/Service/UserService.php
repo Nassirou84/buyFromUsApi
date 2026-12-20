@@ -241,6 +241,14 @@ class UserService
         return $admin;
     }
 
+    public function toggleDriverAccess(User $driver): User
+    {
+        $driver->setIsGrantedAccess(!$driver->isGrantedAccess());
+        $this->entityManager->flush();
+
+        return $driver;
+    }
+
     public function findUserById(int $id): ?User
     {
         return $this->userRepository->find($id);
@@ -353,6 +361,7 @@ class UserService
                 'allAssignedDeliveries' => $user->countAssignDeliveries(),
                 'allPendingDeliveries' => $user->countPendingDeliveries(),
                 'allCompletedDeliveries' => $user->countCompletedDeliveries(),
+                'isGrantedAccess' => $user->isGrantedAccess(),
             ], $users),
             'all' => (int) $totalUsers,
         ];

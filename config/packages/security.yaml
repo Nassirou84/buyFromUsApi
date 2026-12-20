@@ -83,6 +83,7 @@ security:
         - { path: ^/api/auth/google, roles: PUBLIC_ACCESS }
         - { path: ^/login, roles: PUBLIC_ACCESS }
         - { path: ^/api/user_login, roles: PUBLIC_ACCESS }
+        - { path: ^/api/driver_login, roles: PUBLIC_ACCESS }
         - { path: ^/api, roles: PUBLIC_ACCESS }
     
 when@dev:
