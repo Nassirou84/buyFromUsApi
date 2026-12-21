@@ -206,38 +206,38 @@ class AuthController extends AbstractController
       return $this->json(['message' => 'Access denied. Admins only.'], 403);
     }
 
-    $code = $authCodeService->generateAndStoreAuthCode($user->getId());
+    // TEMP: 2FA disabled for admin login (re-enable by restoring the block below). -- 2026-12-20
+    // $code = $authCodeService->generateAndStoreAuthCode($user->getId());
+    //
+    // $messageBusInterface->dispatch(
+    //   new TwoFactorCodeMessage(
+    //     $user->getEmail(),
+    //     $code,
+    //     $user->getFullName(),
+    //     15,
+    //     $fingerprint['userAgent'] ?? null
+    //   ),
+    // );
+    //
+    // return $this->json([
+    //   'message' => 'A code has been sent to your email for verification.',
+    //   'TFARequired' => true,
+    //   'email' => $user->getEmail(),
+    // ], 403);
 
-    $messageBusInterface->dispatch(
-      new TwoFactorCodeMessage(
-        $user->getEmail(),
-        $code,
-        $user->getFullName(),
-        15,
-        $fingerprint['userAgent'] ?? null
-      ),
-    );
+    $user->setLastLoginAt(new DateTime());
+    $this->entityManager->flush();
 
-    return $this->json([
-      'message' => 'A code has been sent to your email for verification.',
-      'TFARequired' => true,
-      'email' => $user->getEmail(),
-    ], 403);
+    $accessToken = $this->jwtManager->create($user);
+    $refreshTokenString = $this->refreshTokenCookieFactory->createForUser($user);
+    $normalizedUser = $this->objectNormalizer->normalize($user, null, ['groups' => ['user:read', 'user:login:read']]);
 
-    // $accessToken = $this->jwtManager->create($user);
-    // $refreshTokenString = $this->refreshTokenCookieFactory->createForUser($user);
-    // $normalizedUser = $this->objectNormalizer->normalize($user, null, ['groups' => ['user:read', 'user:login:read']]);
-
-    // $response = new JsonResponse([
-    //   'success' => true,
-    //   'message' => 'Authentication successful',
-    //   'access_token' => $accessToken,
-    //   'user' => $normalizedUser,
-    // ]);
-
-    // $response->headers->setCookie($this->refreshTokenCookieFactory->createCookie($refreshTokenString));
-
-    // return $response;
+    return $this->refreshTokenCookieFactory->respond($request, [
+      'success' => true,
+      'message' => 'Authentication successful',
+      'access_token' => $accessToken,
+      'user' => $normalizedUser,
+    ], $refreshTokenString);
   }
 
   // Driver login: no 2FA at all, gated on ROLE_DRIVER and isGrantedAccess (see UserService::toggleDriverAccess).
