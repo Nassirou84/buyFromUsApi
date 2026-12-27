@@ -346,6 +346,41 @@ final class ProductEditTest extends WebTestCase
         self::assertSame([], $this->deletedUrls);
     }
 
+    public function testSupplierLinkAndSellerAsinAreSavedAndExposedToAdmins(): void
+    {
+        $this->loginAs(['ROLE_ADMIN']);
+
+        $response = $this->edit([
+            'currentSupplierLink' => '  https://www.walmart.com/ip/123  ',
+            'sellerAsin' => ' B0TEST1234 ',
+        ]);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame('https://www.walmart.com/ip/123', $response['currentSupplierLink']);
+        self::assertSame('B0TEST1234', $response['sellerAsin']);
+        $product = $this->product();
+        self::assertSame('https://www.walmart.com/ip/123', $product->getCurrentSupplierLink());
+        self::assertSame('B0TEST1234', $product->getSellerAsin());
+
+        // Both are nullable: empty values clear them.
+        $this->edit(['currentSupplierLink' => '', 'sellerAsin' => '']);
+        self::assertResponseStatusCodeSame(200);
+        $product = $this->product();
+        self::assertNull($product->getCurrentSupplierLink());
+        self::assertNull($product->getSellerAsin());
+    }
+
+    public function testInvalidSupplierLinkIsRejected(): void
+    {
+        $this->loginAs(['ROLE_ADMIN']);
+
+        $response = $this->edit(['currentSupplierLink' => 'not a link']);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertArrayHasKey('currentSupplierLink', $response['violations']);
+        self::assertNull($this->product()->getCurrentSupplierLink());
+    }
+
     public function testUnknownCategoryReturns404(): void
     {
         $this->loginAs(['ROLE_ADMIN']);

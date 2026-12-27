@@ -6,8 +6,10 @@ namespace App\Tests\Controller;
 
 use App\Entity\AssignDelivery;
 use App\Entity\Order;
+use App\Entity\ProductReturn;
 use App\Entity\User;
 use App\Enumeration\OrderStatusEnum;
+use App\Enumeration\ProductReturnStatusEnum;
 use App\Service\GooglePlacesApiService;
 use App\Service\GoogleRoutesApiService;
 use App\Service\SecretManagerService;
@@ -242,6 +244,112 @@ final class DriverActionsControllerTest extends WebTestCase
         );
     }
 
+    // ---- start-delivery (several at once) ----
+
+    public function testStartDeliveriesRequiresDriverRole(): void
+    {
+        $assignDelivery = $this->assignDelivery($this->driver(), $this->order());
+        $body = ['ids' => [$assignDelivery->getId()], 'lat' => 5.3, 'lng' => -4.0];
+
+        self::assertSame(401, $this->post('/api/driver/actions/start-delivery', null, $body)[0]);
+        self::assertSame(403, $this->post('/api/driver/actions/start-delivery', $this->customer(), $body)[0]);
+    }
+
+    public function testStartDeliveriesRequiresANonEmptyListOfIdsAndLatLng(): void
+    {
+        $driver = $this->driver();
+        $assignDelivery = $this->assignDelivery($driver, $this->order());
+
+        self::assertSame(400, $this->post('/api/driver/actions/start-delivery', $driver, ['lat' => 5.3, 'lng' => -4.0])[0]);
+        self::assertSame(400, $this->post('/api/driver/actions/start-delivery', $driver, ['ids' => [], 'lat' => 5.3, 'lng' => -4.0])[0]);
+        self::assertSame(400, $this->post('/api/driver/actions/start-delivery', $driver, ['ids' => ['abc'], 'lat' => 5.3, 'lng' => -4.0])[0]);
+        self::assertSame(400, $this->post('/api/driver/actions/start-delivery', $driver, ['ids' => [$assignDelivery->getId()]])[0]);
+    }
+
+    public function testStartDeliveriesReturns404AndStartsNothingWhenAnyIdIsNotTheDrivers(): void
+    {
+        $driver = $this->driver();
+        $mine = $this->assignDelivery($driver, $this->order());
+        $theirs = $this->assignDelivery($this->driver('other-driver@test.com'), $this->order());
+
+        [$status] = $this->post('/api/driver/actions/start-delivery', $driver, [
+            'ids' => [$mine->getId(), $theirs->getId()], 'lat' => 5.3, 'lng' => -4.0,
+        ]);
+
+        self::assertSame(404, $status);
+        $this->em()->clear();
+        self::assertFalse($this->em()->getRepository(AssignDelivery::class)->find($mine->getId())->isStarted());
+    }
+
+    public function testStartDeliveriesStartsEveryDeliveryAtTheSameAddressTogether(): void
+    {
+        $driver = $this->driver();
+        $first = $this->assignDelivery($driver, $this->order(lat: '5.31', lng: '-4.0'));
+        $second = $this->assignDelivery($driver, $this->order(lat: '5.31', lng: '-4.0'));
+        // One route request: driver -> first stop (600s), then a zero-length leg to the same door.
+        $this->queueGoogleRoutesResponses(self::routesResponse(600, 5000, 0, 0));
+        $before = new DateTime();
+
+        [$status, $data] = $this->post('/api/driver/actions/start-delivery', $driver, [
+            'ids' => [$first->getId(), $second->getId()], 'lat' => 5.3, 'lng' => -4.0,
+        ]);
+
+        self::assertSame(200, $status);
+        self::assertSame([$first->getId(), $second->getId()], array_column($data['deliveries'], 'id'));
+        foreach ($data['deliveries'] as $started) {
+            self::assertTrue($started['isStarted']);
+            self::assertNotNull($started['startedAt']);
+            self::assertGreaterThan((clone $before)->modify('+599 seconds'), new DateTime($started['estimatedArrivalTime']));
+        }
+
+        $this->em()->clear();
+        $repository = $this->em()->getRepository(AssignDelivery::class);
+        self::assertTrue($repository->find($first->getId())->isStarted());
+        self::assertTrue($repository->find($second->getId())->isStarted());
+    }
+
+    // ---- one delivery in progress at a time ----
+
+    public function testStartingIsRefusedWhileAnotherDeliveryIsInProgress(): void
+    {
+        $driver = $this->driver();
+        $this->assignDelivery($driver, $this->order(), started: true);
+        $next = $this->assignDelivery($driver, $this->order());
+
+        [$status, $data] = $this->post('/api/driver/actions/start-delivery', $driver, ['ids' => [$next->getId()], 'lat' => 5.3, 'lng' => -4.0]);
+        self::assertSame(409, $status);
+        self::assertSame('delivery_in_progress', $data['error']);
+
+        [$status, $data] = $this->post('/api/driver/actions/start-delivery/' . $next->getId(), $driver, ['lat' => 5.3, 'lng' => -4.0]);
+        self::assertSame(409, $status);
+        self::assertSame('delivery_in_progress', $data['error']);
+
+        $this->em()->clear();
+        self::assertFalse($this->em()->getRepository(AssignDelivery::class)->find($next->getId())->isStarted());
+    }
+
+    public function testStartingIsAllowedOnceThePreviousDeliveryIsCompleted(): void
+    {
+        $driver = $this->driver();
+        $this->assignDelivery($driver, $this->order(), started: true, completed: true);
+        $next = $this->assignDelivery($driver, $this->order());
+
+        [$status] = $this->post('/api/driver/actions/start-delivery', $driver, ['ids' => [$next->getId()], 'lat' => 5.3, 'lng' => -4.0]);
+
+        self::assertSame(200, $status);
+    }
+
+    public function testAnotherDriversDeliveryInProgressDoesNotBlockStarting(): void
+    {
+        $driver = $this->driver();
+        $this->assignDelivery($this->driver('other-driver@test.com'), $this->order(), started: true);
+        $next = $this->assignDelivery($driver, $this->order());
+
+        [$status] = $this->post('/api/driver/actions/start-delivery', $driver, ['ids' => [$next->getId()], 'lat' => 5.3, 'lng' => -4.0]);
+
+        self::assertSame(200, $status);
+    }
+
     // ---- complete-delivery/{id} ----
 
     public function testCompleteDeliveryRequiresDriverRole(): void
@@ -273,6 +381,7 @@ final class DriverActionsControllerTest extends WebTestCase
             'deliveryPin' => '123456',
             'signedName' => 'Jane Doe',
             'collectedBy' => 'Customer',
+            'orderUid' => ' ' . strtolower($order->getUid()) . ' ',
         ]);
 
         self::assertSame(200, $status);
@@ -290,15 +399,18 @@ final class DriverActionsControllerTest extends WebTestCase
     public function testCompleteDeliveryRejectsAWrongPinWithoutCompletingIt(): void
     {
         $driver = $this->driver();
-        $assignDelivery = $this->assignDelivery($driver, $this->order(), started: true);
+        $order = $this->order();
+        $assignDelivery = $this->assignDelivery($driver, $order, started: true);
 
-        [$status] = $this->post('/api/driver/actions/complete-delivery/' . $assignDelivery->getId(), $driver, [
+        [$status, $data] = $this->post('/api/driver/actions/complete-delivery/' . $assignDelivery->getId(), $driver, [
+            'orderUid' => $order->getUid(),
             'deliveryPin' => 'wrong',
             'signedName' => 'Jane Doe',
             'collectedBy' => 'self',
         ]);
 
-        self::assertSame(500, $status);
+        self::assertSame(400, $status);
+        self::assertSame('invalid_delivery_pin', $data['error']);
         $this->em()->clear();
         self::assertFalse($this->em()->getRepository(AssignDelivery::class)->find($assignDelivery->getId())->isCompleted());
     }
@@ -306,14 +418,105 @@ final class DriverActionsControllerTest extends WebTestCase
     public function testCompleteDeliveryRejectsADeliveryThatWasNeverStarted(): void
     {
         $driver = $this->driver();
-        $assignDelivery = $this->assignDelivery($driver, $this->order(), started: false);
+        $order = $this->order();
+        $assignDelivery = $this->assignDelivery($driver, $order, started: false);
 
-        [$status] = $this->post('/api/driver/actions/complete-delivery/' . $assignDelivery->getId(), $driver, [
+        [$status, $data] = $this->post('/api/driver/actions/complete-delivery/' . $assignDelivery->getId(), $driver, [
+            'orderUid' => $order->getUid(),
             'deliveryPin' => '123456',
             'signedName' => 'Jane Doe',
             'collectedBy' => 'self',
         ]);
 
-        self::assertSame(500, $status);
+        self::assertSame(409, $status);
+        self::assertSame('delivery_not_started', $data['error']);
+    }
+
+    public function testCompleteDeliveryAcceptsOtherAsSomeoneElseCollecting(): void
+    {
+        $driver = $this->driver();
+        $order = $this->order();
+        $assignDelivery = $this->assignDelivery($driver, $order, started: true);
+
+        [$status, $data] = $this->post('/api/driver/actions/complete-delivery/' . $assignDelivery->getId(), $driver, [
+            'orderUid' => $order->getUid(),
+            'deliveryPin' => '123456',
+            'signedName' => 'John Neighbour',
+            'collectedBy' => 'other',
+        ]);
+
+        self::assertSame(200, $status);
+        self::assertSame(AssignDelivery::COLLECTED_BY_SOMEONE_ELSE, $data['collectedBy']);
+    }
+
+    public function testCompleteDeliveryRejectsAMissingOrWrongOrderUidWithoutCompletingIt(): void
+    {
+        $driver = $this->driver();
+        $assignDelivery = $this->assignDelivery($driver, $this->order(), started: true);
+        $body = ['deliveryPin' => '123456', 'signedName' => 'Jane Doe', 'collectedBy' => 'self'];
+        $path = '/api/driver/actions/complete-delivery/' . $assignDelivery->getId();
+
+        [$status, $data] = $this->post($path, $driver, $body);
+        self::assertSame(400, $status);
+        self::assertSame('order_uid_mismatch', $data['error']);
+
+        [$status, $data] = $this->post($path, $driver, $body + ['orderUid' => 'O-not-this-one']);
+        self::assertSame(400, $status);
+        self::assertSame('order_uid_mismatch', $data['error']);
+
+        $this->em()->clear();
+        self::assertFalse($this->em()->getRepository(AssignDelivery::class)->find($assignDelivery->getId())->isCompleted());
+    }
+
+    public function testCompleteDeliveryCompletesAReturnPickupAgainstTheReturnUid(): void
+    {
+        $driver = $this->driver();
+        $return = (new ProductReturn())->setUid('R-' . uniqid())->setReturnOrder($this->order(OrderStatusEnum::DELIVERED->value))
+            ->setEmail('client@test.com')->setRefundtype(ProductReturn::REFUND)
+            ->setStatus(ProductReturnStatusEnum::INITIATED->value)->setCreatedAt(new DateTime());
+        $assignDelivery = (new AssignDelivery())->setDriver($driver)->setType(AssignDelivery::TYPE_RETURN_COLLECTION)
+            ->setIsStarted(true)->setIsCompleted(false)->setDeliveryPin('123456')->setStartedAt(new DateTime());
+        $return->addAssignDelivery($assignDelivery);
+        $this->em()->persist($return);
+        $this->em()->persist($assignDelivery);
+        $this->em()->flush();
+        $path = '/api/driver/actions/complete-delivery/' . $assignDelivery->getId();
+        $body = ['deliveryPin' => '123456', 'signedName' => 'Jane Doe', 'collectedBy' => 'customer'];
+
+        [$status, $data] = $this->post($path, $driver, $body + ['returnUid' => 'R-wrong']);
+        self::assertSame(400, $status);
+        self::assertSame('return_uid_mismatch', $data['error']);
+
+        [$status, $data] = $this->post($path, $driver, $body + ['returnUid' => $return->getUid()]);
+        self::assertSame(200, $status);
+        self::assertTrue($data['isCompleted']);
+        self::assertSame(ProductReturnStatusEnum::COLLECTED->value, $data['returnStatus']);
+    }
+
+    public function testCompleteDeliveryRecordsARefusedReturnPickupWithoutAPin(): void
+    {
+        $driver = $this->driver();
+        $return = (new ProductReturn())->setUid('R-' . uniqid())->setReturnOrder($this->order(OrderStatusEnum::DELIVERED->value))
+            ->setEmail('client@test.com')->setRefundtype(ProductReturn::REFUND)
+            ->setStatus(ProductReturnStatusEnum::INITIATED->value)->setCreatedAt(new DateTime());
+        $assignDelivery = (new AssignDelivery())->setDriver($driver)->setType(AssignDelivery::TYPE_RETURN_COLLECTION)
+            ->setIsStarted(true)->setIsCompleted(false)->setDeliveryPin('123456')->setStartedAt(new DateTime());
+        $return->addAssignDelivery($assignDelivery);
+        $this->em()->persist($return);
+        $this->em()->persist($assignDelivery);
+        $this->em()->flush();
+        $path = '/api/driver/actions/complete-delivery/' . $assignDelivery->getId();
+        $body = ['returnUid' => $return->getUid(), 'denied' => true, 'itemChecks' => []];
+
+        [$status, $data] = $this->post($path, $driver, $body + ['deniedReason' => 'no']);
+        self::assertSame(400, $status);
+        self::assertSame('denied_reason_is_required', $data['error']);
+
+        [$status, $data] = $this->post($path, $driver, $body + ['deniedReason' => 'The customer handed over a different product.']);
+        self::assertSame(200, $status);
+        self::assertTrue($data['isCompleted']);
+        self::assertTrue($data['isReturnDenied']);
+        self::assertTrue($data['isDeniedCollection']);
+        self::assertSame(ProductReturnStatusEnum::INITIATED->value, $data['returnStatus']);
     }
 }

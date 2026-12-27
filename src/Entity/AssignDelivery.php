@@ -69,6 +69,9 @@ use Symfony\Component\Serializer\Attribute\SerializedName;
 #[ORM\Entity(repositoryClass: AssignDeliveryRepository::class)]
 class AssignDelivery
 {
+    const COLLECTION_PACKAGING_VALUES = ['intact', 'damaged', 'missing'];
+    const COLLECTION_CONDITION_VALUES = ['as_expected', 'damaged'];
+
     const TYPE_DELIVERY = 'delivery';
     const TYPE_RETURN_COLLECTION = 'return_collection';
     const TYPE_REDELIVERY_RETURN_ITEM = 'redelivery_return_item';
@@ -155,6 +158,22 @@ class AssignDelivery
 
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $collectedBy = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?bool $isReturnDenied = null;
+
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $deniedReason = null;
+
+    /**
+     * The driver's own inspection at a return pickup, one entry per returned item, kept apart
+     * from the admin inspection stored on the return items.
+     *
+     * @var list<array{returnItemId: int, quantityVerified: bool, serialVerified: ?bool, reasonVerified: bool, packaging: ?string, condition: ?string}>|null
+     */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    #[Groups(['assignDelivery:read'])]
+    private ?array $collectionChecks = null;
 
     public function __construct()
     {
@@ -387,6 +406,69 @@ class AssignDelivery
     public function setCollectedBy(?string $collectedBy): static
     {
         $this->collectedBy = $collectedBy;
+
+        return $this;
+    }
+
+    // The order this delivery is actually about: a return/redelivery isn't carried on
+    // `assignOrder` directly, it hangs off the product return (or return item) instead.
+    public function getResolvedOrder(): ?Order
+    {
+        return match ($this->type) {
+            self::TYPE_RETURN_COLLECTION => $this->productReturn?->getReturnOrder(),
+            self::TYPE_REDELIVERY_RETURN_ITEM => $this->productReturnItem?->getOrderItem()?->getCurrentOrder(),
+            default => $this->assignOrder,
+        };
+    }
+
+    /**
+     * Lines the driver hands over or collects: the order's products for a delivery, the returned
+     * lines for a return pickup, and the one item sent back for a redelivery.
+     */
+    #[Groups(['assignDelivery:driver'])]
+    public function getItemsCount(): int
+    {
+        return match ($this->type) {
+            self::TYPE_RETURN_COLLECTION => $this->productReturn?->getReturnItems()->count() ?? 0,
+            self::TYPE_REDELIVERY_RETURN_ITEM => null !== $this->productReturnItem ? 1 : 0,
+            default => $this->assignOrder?->getProducts()->count() ?? 0,
+        };
+    }
+
+    public function isReturnDenied(): ?bool
+    {
+        return $this->isReturnDenied;
+    }
+
+    public function setIsReturnDenied(?bool $isReturnDenied): static
+    {
+        $this->isReturnDenied = $isReturnDenied;
+
+        return $this;
+    }
+
+    public function getDeniedReason(): ?string
+    {
+        return $this->deniedReason;
+    }
+
+    public function setDeniedReason(?string $deniedReason): static
+    {
+        $this->deniedReason = $deniedReason;
+
+        return $this;
+    }
+
+    /** @return list<array{returnItemId: int, quantityVerified: bool, serialVerified: ?bool, reasonVerified: bool, packaging: ?string, condition: ?string}>|null */
+    public function getCollectionChecks(): ?array
+    {
+        return $this->collectionChecks;
+    }
+
+    /** @param list<array{returnItemId: int, quantityVerified: bool, serialVerified: ?bool, reasonVerified: bool, packaging: ?string, condition: ?string}>|null $collectionChecks */
+    public function setCollectionChecks(?array $collectionChecks): static
+    {
+        $this->collectionChecks = $collectionChecks;
 
         return $this;
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use InvalidArgumentException;
 use App\Entity\Product;
 use App\Entity\User;
 use App\Enumeration\SizeTypeEnum;
@@ -77,6 +78,15 @@ final class ProductController extends AbstractController
             }
         }
 
+        // Optional here (the manager form requires it), but it must be a web link when given.
+        $supplierLink = trim((string) ($data['currentSupplierLink'] ?? ''));
+        if ('' !== $supplierLink && (false === filter_var($supplierLink, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $supplierLink))) {
+            return new JsonResponse(['error' => 'invalid_current_supplier_link'], JsonResponse::HTTP_BAD_REQUEST);
+        }
+        if (mb_strlen(trim((string) ($data['sellerAsin'] ?? ''))) > 64) {
+            return new JsonResponse(['error' => 'invalid_seller_asin'], JsonResponse::HTTP_BAD_REQUEST);
+        }
+
         $variants = json_decode($data['variants'] ?? '[]', true) ?: [];
         $uploadedFiles = [];
         // Variant image files picked in the admin arrive as variantImages[<variant index>].
@@ -143,6 +153,9 @@ final class ProductController extends AbstractController
         $product->setFullPrice(isset($data['retailPrice']) ? (float) $data['retailPrice'] : null);
 
         $product->setScrappingUrl($data['scrappingUrl'] ?? null);
+        // Defaults to the scraped url; the manager sends it for products that could not be scraped.
+        $product->setCurrentSupplierLink(($data['currentSupplierLink'] ?? null) ?: ($data['scrappingUrl'] ?? null));
+        $product->setSellerAsin($data['sellerAsin'] ?? null);
         $product->setProductCondition($data['productCondition'] ?? null);
         $product->setCategory($category);
         $product->setSubcategory($subcategory);
@@ -162,6 +175,8 @@ final class ProductController extends AbstractController
         $product->setDetails(json_decode($data['details'] ?? null, true));
         $product->setFeatures(json_decode($data['features'] ?? null, true));
         $product->setVariants($variants);
+        $product->setVariantSourcePrices((array) json_decode($data['variantSourcePrices'] ?? '[]', true));
+        $product->setVariantSourceIds((array) json_decode($data['variantSourceIds'] ?? '[]', true));
         $product->setShowConditionChart('true' === ($data['showConditionChart'] ?? null));
         $product->setExtendedWarranty('true' === ($data['extendedWarranty'] ?? null));
         $product->setSizeSupport($sizeSupport);
@@ -189,6 +204,7 @@ final class ProductController extends AbstractController
 
             return new JsonResponse(['error' => 'product_publish_failed'], JsonResponse::HTTP_BAD_GATEWAY);
         }
+        $productService->indexInSearch($product);
         $normalizedProduct = $normalizer->normalize($product, null, ['groups' => 'product:read']);
         // uid isn't in product:read; the admin needs it to open the related-products follow-up.
         if (is_array($normalizedProduct)) {
@@ -276,7 +292,7 @@ final class ProductController extends AbstractController
     }
 
     #[Route('/change-price', name: 'create_product', methods: ['POST'])]
-    public function changePrice(Request $request, ProductRepository $productRepository, EntityManagerInterface $entityManager): JsonResponse
+    public function changePrice(Request $request, ProductRepository $productRepository, EntityManagerInterface $entityManager, ProductService $productService): JsonResponse
     {
         $user = $this->getUser();
         if (!$user) {
@@ -305,6 +321,14 @@ final class ProductController extends AbstractController
         }
         if (null !== $usdPrice) {
             $product->setUsdPrice((float) $usdPrice);
+        }
+        // Optional per-variant prices and source costs.
+        if (isset($data['variants'])) {
+            try {
+                $productService->updateVariantPrices($product, (array) $data['variants']);
+            } catch (InvalidArgumentException) {
+                return new JsonResponse(['error' => 'Invalid data'], 400);
+            }
         }
 
         $actualPrice = $product->getFullPrice();

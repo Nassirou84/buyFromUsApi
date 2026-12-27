@@ -116,9 +116,7 @@ class DeviceRecoveryService
             return ['status' => 409, 'body' => ['success' => false, 'message' => 'device_already_trusted']];
         }
 
-        if ($device->hasTrustScheduled()) {
-            return ['status' => 409, 'body' => ['success' => false, 'message' => 'device_trust_pending']];
-        }
+        // A device still waiting (confirmed by email) can be recovered: it is trusted now instead.
 
         // Only a device holding a key can be bound: the customer must have signed in on it.
         if (!$device->isKeyBound()) {
@@ -166,7 +164,7 @@ class DeviceRecoveryService
         $note = is_string($data['note'] ?? null) ? mb_substr(trim($data['note']), 0, 2000) : null;
         $recovery = (new DeviceRecovery(
             'DR-' . bin2hex(random_bytes(10)),
-            new \DateTimeImmutable(\sprintf('+%d hours', $this->trustScheduler->waitHours())),
+            new \DateTimeImmutable(),
         ))
             ->setUser($customer)
             ->setDevice($device)
@@ -175,12 +173,15 @@ class DeviceRecoveryService
             ->setNote('' === $note ? null : $note);
         $this->entityManager->persist($recovery);
 
+        // The admin verified the customer's identity: the device can pay right away.
         $device->markLoginVerified();
-        $this->trustScheduler->schedule($device, DeviceTrustScheduler::REASON_SUPPORT);
+        // Not flushed yet, so trustNow() can't find it among the scheduled recoveries: close it here.
+        $recovery->close(DeviceRecoveryStatusEnum::COMPLETED);
+        $this->trustScheduler->trustNow($device);
 
         return ['status' => 201, 'body' => [
             'success' => true,
-            'message' => 'device_recovery_scheduled',
+            'message' => 'device_recovery_trusted',
             'recovery' => $this->recoverySummary($recovery),
         ]];
     }

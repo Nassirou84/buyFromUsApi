@@ -67,9 +67,9 @@ You are a French e-commerce catalog editor. You receive the JSON of one product,
    - Keep at most 50 details, the most useful to a buyer first.
 
 4. VARIANTS CLEAN-UP (the "variants" array; every input variant has a numeric "index"):
-   - Return "variants" as an array of objects with exactly two keys: "index" (the "index" of the input variant you keep, unchanged) and "title" (that variant's title translated into French). Never invent an index.
+   - Return "variants" as an array of objects with the keys "index" (the "index" of the input variant you keep, unchanged), "title" (that variant's title translated into French) and, only when you merged sizes into it, "merged" (the "index" values of the variants merged into it). Never invent an index.
    - FIRST decide what the product is, and add a top-level boolean key "isApparel": true ONLY for things a person wears in a clothing or shoe size (clothes, shoes, boots, socks, underwear and the like). false for electronics, computers, phones, TVs, appliances, furniture and everything else.
-   - SIZES, only when "isApparel" is true: sizes are chosen separately on our store. Variants that are identical except for their size (e.g. "Red / S", "Red / M", "Red / L", or "Size 9", "Size 10") must be merged into ONE variant: keep a single one of them (the cheapest) and remove the size from its title (e.g. "Rouge"). Keep every difference of color, material or quality. If ALL variants differ only by size, return an empty "variants" array.
+   - SIZES, only when "isApparel" is true: sizes are chosen separately on our store. Variants that are identical except for their size (e.g. "Red / S", "Red / M", "Red / L", or "Size 9", "Size 10") must be merged into ONE variant: keep a single one of them (the cheapest) and remove the size from its title (e.g. "Rouge"). Keep every difference of color, material or quality. IMAGES COME FIRST: some variants have an "image". When merging sizes, keep a variant that has an "image" (even if it is not the cheapest), and never lose the last variant showing a given image. If ALL variants differ only by size: return an empty "variants" array when none has an "image", otherwise keep one that has it (title without the size, or "Standard" when nothing else is left).
    - When "isApparel" is false, NEVER merge or remove a variant because of its size: screen size, storage, memory, capacity and dimensions are all different products. Keep them all.
    - PHONES: remove every variant tied to a specific carrier (Verizon, AT&T, T-Mobile, Cricket, Boost, etc.). Keep only the unlocked ("Unlocked" / "Débloqué") versions; when several remain, they still differ by other attributes (storage, color, ...).
    - WARRANTIES: remove every variant that includes or adds a warranty, protection plan, AppleCare or similar service.
@@ -207,12 +207,14 @@ TEXT;
     }
 
     $rebuilt = [];
+    $mergedInto = [];
     foreach ($aiVariants as $aiVariant) {
       $index = is_array($aiVariant) ? ($aiVariant['index'] ?? null) : null;
       if (!is_int($index) || !isset($allowed[$index])) {
         continue;
       }
       unset($allowed[$index]);
+      $mergedInto[count($rebuilt)] = array_filter((array) ($aiVariant['merged'] ?? []), 'is_int');
 
       $variant = $sourceVariants[$index];
       $title = $aiVariant['title'] ?? null;
@@ -220,6 +222,51 @@ TEXT;
         $variant[array_key_exists('title', $variant) || !array_key_exists('name', $variant) ? 'title' : 'name'] = trim($title);
       }
       $rebuilt[] = ['sourceIndex' => $index] + $variant;
+    }
+
+    return $keepAll ? $rebuilt : self::keepImages($rebuilt, $mergedInto, $sourceVariants);
+  }
+
+  /**
+   * The backstop for merged sizes: no picture may be lost with the variant that carried it. A kept variant without
+   * an image gives its place (not its title) to one merged into it that has one; any picture still missing brings
+   * its variant back.
+   *
+   * @param array<int, array<string, mixed>> $rebuilt
+   * @param array<int, array<int, int>>      $mergedInto position in $rebuilt => source indexes merged into it
+   * @param array<int, mixed>                $sourceVariants
+   *
+   * @return array<int, array<string, mixed>>
+   */
+  private static function keepImages(array $rebuilt, array $mergedInto, array $sourceVariants): array
+  {
+    $withImage = [];
+    foreach (self::prepareVariantsForAi($sourceVariants) as $prepared) {
+      if (!empty($prepared['image'])) {
+        $withImage[$prepared['index']] = $prepared['image'];
+      }
+    }
+
+    $shown = array_column($rebuilt, 'image');
+    foreach ($rebuilt as $position => $variant) {
+      if (!empty($variant['image'])) {
+        continue;
+      }
+      foreach ($mergedInto[$position] ?? [] as $index) {
+        if (isset($withImage[$index]) && !in_array($withImage[$index], $shown, true)) {
+          $titleKey = array_key_exists('title', $variant) ? 'title' : 'name';
+          $rebuilt[$position] = ['sourceIndex' => $index, $titleKey => $variant[$titleKey] ?? ''] + $sourceVariants[$index];
+          $shown[] = $withImage[$index];
+          break;
+        }
+      }
+    }
+
+    foreach ($withImage as $index => $image) {
+      if (!in_array($image, $shown, true)) {
+        $rebuilt[] = ['sourceIndex' => $index] + $sourceVariants[$index];
+        $shown[] = $image;
+      }
     }
 
     return $rebuilt;

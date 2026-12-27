@@ -99,6 +99,25 @@ final class ImageFormatConverterTest extends TestCase
         self::assertSame(['data' => $webp, 'mimeType' => 'image/webp'], $this->converter->toModelInput($webp, 'image/webp'));
     }
 
+    public function testShrinksALargePhotoBeforePolishing(): void
+    {
+        $result = $this->converter->toLightInput(self::noise(2000, 1000, 'png'), 'image/png');
+
+        self::assertSame('image/jpeg', $result['mimeType']);
+        self::assertSame([1280, 640], \array_slice((array) getimagesizefromstring($result['data']), 0, 2));
+
+        $small = self::encode('png');
+        self::assertSame(['data' => $small, 'mimeType' => 'image/png'], $this->converter->toLightInput($small, 'image/png'));
+    }
+
+    public function testQuickPolishReturnsALightJpegOfTheSameSize(): void
+    {
+        $result = $this->converter->quickPolish(self::encode('png'), 'image/png');
+
+        self::assertSame('image/jpeg', $result['mimeType']);
+        self::assertSame([4, 3], \array_slice((array) getimagesizefromstring($result['data']), 0, 2));
+    }
+
     public function testReturnsPngAndJpegUnchanged(): void
     {
         $png = self::encode('png');

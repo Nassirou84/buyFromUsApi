@@ -5,12 +5,11 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Entity\User;
-use App\Message\NewReturnRequestMessage;
 use App\Repository\ProductReturnItemRepository;
 use App\Repository\ProductReturnRepository;
 use App\Repository\UserRepository;
+use App\Service\ProductReturnNotifier;
 use App\Service\ProductReturnService;
-use App\Service\QrcodeGeneratorService;
 use DateTime;
 use InvalidArgumentException;
 use LogicException;
@@ -20,7 +19,6 @@ use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Serializer\SerializerInterface;
@@ -38,8 +36,7 @@ final class ProductReturnController extends AbstractController
         ProductReturnService $productReturnService,
         #[Target('product_return')]
         RateLimiterFactoryInterface $rateLimiter,
-        QrcodeGeneratorService $qrcodeGeneratorService,
-        MessageBusInterface $messageBus,
+        ProductReturnNotifier $productReturnNotifier,
     ): JsonResponse {
         $requestData = json_decode($request->getContent(), true);
 
@@ -64,37 +61,7 @@ final class ProductReturnController extends AbstractController
             ], 400);
         }
 
-        $items = [];
-        foreach ($return->getReturnItems() as $returnItem) {
-            $orderItem = $returnItem->getOrderItem();
-            $variant = $orderItem?->getVariant();
-            $variantImage = (is_array($variant) && !empty($variant['image']) && is_string($variant['image']))
-                ? $variant['image']
-                : null;
-
-            $items[] = [
-                'title' => $orderItem?->getProduct()?->getTitle() ?? '',
-                // Prefer the selected variant's image so the thumbnail matches what was bought.
-                'image' => $variantImage ?? $orderItem?->getProduct()?->getCoverImage() ?? '',
-                'variant' => $orderItem?->getVariantAndSizeLabel() ?? '',
-                'quantity' => (int) $returnItem->getQuantity(),
-                'reason' => (string) $returnItem->getReason(),
-            ];
-        }
-
-        $codeQr = $qrcodeGeneratorService->generateHostedQrCode($return->getUid());
-        $messageBus->dispatch(new NewReturnRequestMessage(
-            $return->getEmail(),
-            $return->getUid(),
-            $return->getReturnOrder()->getFullName(),
-            $return->getReturnOrder()->getUid(),
-            $return->getCreatedAt()->format('d-m-Y H:i'),
-            $items,
-            $return->getRefundType(),
-            $return->getStatus(),
-            $codeQr,
-            $return->getAdditionalDetails() ?? null,
-        ));
+        $items = $productReturnNotifier->notifyInitiated($return);
 
         return new JsonResponse([
             'success' => true,
@@ -314,6 +281,52 @@ final class ProductReturnController extends AbstractController
         }
 
         return new JsonResponse(['success' => true]);
+    }
+
+    /**
+     * The customer brought the parcel to the facility: the admin enters each item's serial number
+     * (or confirms an item without one) and the return is marked collected when all of them match.
+     * Body: {"items": [{"id": <return item id>, "serialNumber": "..."} | {"id": ..., "received": true}]}
+     */
+    #[Route('/{uid}/collect-at-facility', name: 'app_product_return_collect_at_facility', methods: ['POST'])]
+    public function collectAtFacility(
+        string $uid,
+        Request $request,
+        ProductReturnRepository $productReturnRepository,
+        ProductReturnService $productReturnService,
+        SerializerInterface $serializer,
+    ): JsonResponse {
+        $user = $this->getUser();
+        if (!$user instanceof User) {
+            return new JsonResponse(['error' => 'unauthenticated'], Response::HTTP_UNAUTHORIZED);
+        }
+
+        if (!in_array('ROLE_ADMIN', $user->getRoles(), true)) {
+            return new JsonResponse(['error' => 'forbidden'], Response::HTTP_FORBIDDEN);
+        }
+
+        $return = $productReturnRepository->findOneBy(['uid' => $uid]);
+        if (!$return) {
+            return new JsonResponse(['error' => 'return_not_found'], Response::HTTP_NOT_FOUND);
+        }
+
+        $requestData = json_decode($request->getContent(), true);
+        try {
+            $productReturn = $productReturnService->collectAtFacility($return, is_array($requestData) ? ($requestData['items'] ?? null) : null, $user);
+        } catch (InvalidArgumentException $e) {
+            // return_items_check_required / serial_number_mismatch / item_not_received: fix and retry.
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+        } catch (LogicException $e) {
+            // return_cannot_be_marked_collected
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        }
+
+        $data = $serializer->serialize($productReturn, 'json', ['groups' => ['product_return:read', 'product_return:read:admin']]);
+
+        return new JsonResponse([
+            'success' => true,
+            'productReturn' => json_decode($data, true),
+        ]);
     }
 
     #[Route('/{uid}/complete', name: 'app_product_return_complete_return', methods: ['POST'])]

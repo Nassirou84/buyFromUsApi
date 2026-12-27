@@ -290,7 +290,7 @@ final class MetaAiImageGenerationTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
-    public function testAGeneratedImageOver1MbIsCompressedUnder1Mb(): void
+    public function testAHeavyGeneratedImageIsCompressedUnderTheLimit(): void
     {
         $this->loginAs(['ROLE_ADMIN']);
         $heavy = ImageFormatConverterTest::noise(700, 700, 'png');

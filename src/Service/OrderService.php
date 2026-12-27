@@ -12,6 +12,7 @@ use App\Entity\OrderItem;
 use App\Entity\OrderProcessed;
 use App\Entity\Payment;
 use App\Entity\Product;
+use App\Entity\ProductReturn;
 use App\Entity\User;
 use App\Enumeration\OrderStatusEnum;
 use App\Message\DriverDeliveryScheduledMessage;
@@ -36,6 +37,9 @@ use Throwable;
 
 final class OrderService
 {
+    // A refused return pickup must say why in more than a word.
+    private const MIN_DENIED_REASON_LENGTH = 10;
+
     public function __construct(
         private EntityManagerInterface $entityManager,
         private TokenStorageInterface $tokenService,
@@ -1013,19 +1017,18 @@ final class OrderService
     }
 
     /**
-     * Completes a driver's delivery: checks the pin the recipient gives the driver, records
-     * who signed for it, and moves the order to `delivered`. Only for assign deliveries of
-     * type {@see AssignDelivery::TYPE_DELIVERY} -- return collections and redeliveries are
-     * completed elsewhere.
+     * Completes a driver's run once the parcel changes hands: checks the number the driver
+     * typed or scanned on the parcel, the pin the recipient gives, and records who signed.
+     *
+     * - delivery: the number is the order uid (`orderUid`); the order moves to `delivered`.
+     * - return pickup: the number is the return uid (`returnUid`); the return moves to `collected`.
+     * - redelivery of a rejected return item: the number is the return uid (`returnUid`); the
+     *   return keeps its status, the item's send-back state comes from this assignment.
      *
      * @param array<string, mixed> $data
      */
     public function completeDelivery(AssignDelivery $assignDelivery, array $data): AssignDelivery
     {
-        if (AssignDelivery::TYPE_DELIVERY !== $assignDelivery->getType()) {
-            throw new \InvalidArgumentException('assign_delivery_is_not_a_delivery');
-        }
-
         if (!$assignDelivery->isStarted()) {
             throw new \LogicException('delivery_not_started');
         }
@@ -1034,42 +1037,184 @@ final class OrderService
             throw new \LogicException('delivery_already_completed');
         }
 
-        $deliveryPin = $data['deliveryPin'] ?? null;
-        if (!is_string($deliveryPin) || '' === $deliveryPin || $deliveryPin !== $assignDelivery->getDeliveryPin()) {
-            throw new \InvalidArgumentException('invalid_delivery_pin');
+        $order = null;
+        $productReturn = null;
+        switch ($assignDelivery->getType()) {
+            case AssignDelivery::TYPE_DELIVERY:
+                $order = $assignDelivery->getAssignOrder();
+                if (!$order instanceof Order) {
+                    throw new \LogicException('assign_delivery_has_no_order');
+                }
+                $this->assertSameUid($data['orderUid'] ?? null, $order->getUid(), 'order_uid_mismatch');
+                break;
+            case AssignDelivery::TYPE_RETURN_COLLECTION:
+            case AssignDelivery::TYPE_REDELIVERY_RETURN_ITEM:
+                $productReturn = $assignDelivery->getProductReturn();
+                if (!$productReturn instanceof ProductReturn) {
+                    throw new \LogicException('assign_delivery_has_no_return');
+                }
+                $this->assertSameUid($data['returnUid'] ?? null, $productReturn->getUid(), 'return_uid_mismatch');
+                break;
+            default:
+                throw new \InvalidArgumentException('unsupported_assign_delivery_type');
         }
 
-        $signedName = $data['signedName'] ?? null;
-        if (!is_string($signedName) || '' === trim($signedName)) {
-            throw new \InvalidArgumentException('signedName_is_required');
+        $isReturnPickup = $productReturn instanceof ProductReturn && AssignDelivery::TYPE_RETURN_COLLECTION === $assignDelivery->getType();
+        $denied = true === ($data['denied'] ?? false);
+        if ($denied && !$isReturnPickup) {
+            throw new \InvalidArgumentException('collection_denial_not_allowed');
         }
 
-        $collectedBy = $this->normalizeCollectedBy($data['collectedBy'] ?? null);
-
-        $order = $assignDelivery->getAssignOrder();
-        if (!$order instanceof Order) {
-            throw new \LogicException('assign_delivery_has_no_order');
+        $collectionChecks = null;
+        if ($isReturnPickup) {
+            $collectionChecks = $this->readCollectionChecks($productReturn, $data['itemChecks'] ?? null, $denied);
         }
 
-        $workflow = $this->workflowRegistry->get($order, 'order');
-        if (!$workflow->can($order, 'deliver_order')) {
-            throw new \LogicException('order_cannot_be_marked_delivered');
+        $signedName = null;
+        $collectedBy = null;
+        $deniedReason = null;
+        if ($denied) {
+            // Nothing is handed over, so no PIN, name or collector: the driver says why instead.
+            $deniedReason = is_string($data['deniedReason'] ?? null) ? trim($data['deniedReason']) : '';
+            if (mb_strlen($deniedReason) < self::MIN_DENIED_REASON_LENGTH) {
+                throw new \InvalidArgumentException('denied_reason_is_required');
+            }
+        } else {
+            $deliveryPin = $data['deliveryPin'] ?? null;
+            if (!is_string($deliveryPin) || '' === $deliveryPin || $deliveryPin !== $assignDelivery->getDeliveryPin()) {
+                throw new \InvalidArgumentException('invalid_delivery_pin');
+            }
+
+            $signedName = $data['signedName'] ?? null;
+            if (!is_string($signedName) || '' === trim($signedName)) {
+                throw new \InvalidArgumentException('signedName_is_required');
+            }
+            $signedName = trim($signedName);
+
+            $collectedBy = $this->normalizeCollectedBy($data['collectedBy'] ?? null);
         }
 
-        $assignDelivery->setSignedName(trim($signedName));
+        $orderWorkflow = null;
+        if ($order instanceof Order) {
+            $orderWorkflow = $this->workflowRegistry->get($order, 'order');
+            if (!$orderWorkflow->can($order, 'deliver_order')) {
+                throw new \LogicException('order_cannot_be_marked_delivered');
+            }
+        }
+
+        $returnWorkflow = null;
+        if ($isReturnPickup) {
+            // Checked even for a refusal: a return that was already collected cannot be refused.
+            $returnWorkflow = $this->workflowRegistry->get($productReturn, 'product_return');
+            if (!$returnWorkflow->can($productReturn, 'collect_return')) {
+                throw new \LogicException('return_cannot_be_marked_collected');
+            }
+        }
+
+        $assignDelivery->setSignedName($signedName);
         $assignDelivery->setCollectedBy($collectedBy);
+        $assignDelivery->setCollectionChecks($collectionChecks);
+        if ($denied) {
+            $assignDelivery->setIsReturnDenied(true);
+            $assignDelivery->setDeniedReason($deniedReason);
+        }
         $assignDelivery->setIsCompleted(true);
         $assignDelivery->setCompletedAt(new \DateTime());
-
-        $workflow->apply($order, 'deliver_order');
-        $order->setUpdatedAt(new \DateTime());
-        $order->setDeliveredAt(new \DateTime());
-
         $this->entityManager->persist($assignDelivery);
-        $this->entityManager->persist($order);
+
+        if ($order instanceof Order) {
+            $orderWorkflow->apply($order, 'deliver_order');
+            $order->setUpdatedAt(new \DateTime());
+            $order->setDeliveredAt(new \DateTime());
+            $this->entityManager->persist($order);
+        }
+
+        if ($isReturnPickup) {
+            if ($denied) {
+                // The return stays initiated so a new pickup can be scheduled.
+                $productReturn->setIsDeniedCollection(true);
+            } else {
+                $returnWorkflow->apply($productReturn, 'collect_return');
+            }
+            $this->entityManager->persist($productReturn);
+        }
+
         $this->entityManager->flush();
 
         return $assignDelivery;
+    }
+
+    /**
+     * At a return pickup the driver answers every point on every returned item. A collection needs
+     * every point verified and answered; a refusal records the answers as they are. A damaged
+     * answer is recorded, not refused.
+     *
+     * @return list<array{returnItemId: int, quantityVerified: bool, serialVerified: ?bool, reasonVerified: bool, packaging: ?string, condition: ?string}>
+     */
+    private function readCollectionChecks(ProductReturn $productReturn, mixed $itemChecks, bool $denied): array
+    {
+        $checksById = [];
+        foreach (is_array($itemChecks) ? $itemChecks : [] as $check) {
+            $id = is_array($check) ? ($check['id'] ?? null) : null;
+            if (!is_int($id) || isset($checksById[$id])) {
+                throw new \InvalidArgumentException('return_items_check_required');
+            }
+            $checksById[$id] = $check;
+        }
+
+        $returnItems = $productReturn->getReturnItems();
+        if (count($checksById) !== count($returnItems)) {
+            throw new \InvalidArgumentException('return_items_check_required');
+        }
+
+        $collectionChecks = [];
+        foreach ($returnItems as $returnItem) {
+            $check = $checksById[(int) $returnItem->getId()] ?? null;
+            if (null === $check) {
+                throw new \InvalidArgumentException('return_items_check_required');
+            }
+
+            $hasSerial = null !== $returnItem->getOrderItem()?->getProductSerialNumber();
+            $quantityVerified = $check['quantityVerified'] ?? null;
+            $serialVerified = $check['serialVerified'] ?? null;
+            $reasonVerified = $check['reasonVerified'] ?? null;
+            $packaging = $check['packaging'] ?? null;
+            $condition = $check['condition'] ?? null;
+
+            if (!is_bool($quantityVerified) || !is_bool($reasonVerified)
+                || ($hasSerial ? !is_bool($serialVerified) : null !== $serialVerified)
+                || (null !== $packaging && !in_array($packaging, AssignDelivery::COLLECTION_PACKAGING_VALUES, true))
+                || (null !== $condition && !in_array($condition, AssignDelivery::COLLECTION_CONDITION_VALUES, true))) {
+                throw new \InvalidArgumentException('invalid_return_item_check');
+            }
+
+            $allVerified = $quantityVerified && $reasonVerified && (!$hasSerial || $serialVerified) && null !== $packaging && null !== $condition;
+            if (!$denied && !$allVerified) {
+                throw new \InvalidArgumentException('return_items_not_verified');
+            }
+
+            $collectionChecks[] = [
+                'returnItemId' => (int) $returnItem->getId(),
+                'quantityVerified' => $quantityVerified,
+                'serialVerified' => $serialVerified,
+                'reasonVerified' => $reasonVerified,
+                'packaging' => $packaging,
+                'condition' => $condition,
+            ];
+        }
+
+        return $collectionChecks;
+    }
+
+    /**
+     * The driver types or scans the number on the parcel: it must be the expected uid,
+     * ignoring case and surrounding spaces.
+     */
+    private function assertSameUid(mixed $given, ?string $expected, string $error): void
+    {
+        if (!is_string($given) || null === $expected || 0 !== strcasecmp(trim($given), $expected)) {
+            throw new \InvalidArgumentException($error);
+        }
     }
 
     private function normalizeCollectedBy(mixed $collectedBy): string
@@ -1082,15 +1227,18 @@ final class OrderService
 
         return match ($normalized) {
             'customer', 'self' => AssignDelivery::COLLECTED_BY_SELF,
-            'someoneelse' => AssignDelivery::COLLECTED_BY_SOMEONE_ELSE,
+            'someoneelse', 'other' => AssignDelivery::COLLECTED_BY_SOMEONE_ELSE,
             default => throw new \InvalidArgumentException('invalid_collectedBy_value'),
         };
     }
 
     public function getAdminSummary(): array
     {
-        return $this->cache->get('admin_summary', function (ItemInterface $item) {
-            $item->expiresAfter(5 * 3600);
+        // 5 minutes, the shortest of the figures inside: each figure keeps its own cache (some for
+        // hours), so this only bounds how stale the quick-moving counts can get. The key is versioned
+        // so a copy cached with older fields isn't served.
+        return $this->cache->get('admin_summary_v4', function (ItemInterface $item) {
+            $item->expiresAfter(5 * 60);
 
             return $this->computeAdminSummary();
         });
@@ -1166,6 +1314,37 @@ final class OrderService
                 ->getSingleScalarResult();
         });
 
+        // Every order except delivered and cancelled ones (shown on the sidebar), cached for 5 min.
+        $notDeliveredOrdersCount = $this->cache->get('not_delivered_orders_count_v2', function (ItemInterface $item) {
+            $item->expiresAfter(5 * 60);
+
+            return (int) $this->orderRepository->createQueryBuilder('o')
+                ->select('COUNT(o.id)')
+                ->andWhere('o.status IS NULL OR o.status NOT IN (:closed)')
+                ->setParameter('closed', [OrderStatusEnum::DELIVERED->value, OrderStatusEnum::CANCELLED->value])
+                ->getQuery()
+                ->getSingleScalarResult();
+        });
+
+        // Orders per status, for the counts on the orders page's status filters. Every status is
+        // listed, with 0 when none. Cached for 5 min.
+        $statusCounts = $this->cache->get('order_status_counts', function (ItemInterface $item): array {
+            $item->expiresAfter(5 * 60);
+
+            $counts = array_fill_keys(array_map(static fn (OrderStatusEnum $s): string => $s->value, OrderStatusEnum::cases()), 0);
+            $rows = $this->orderRepository->createQueryBuilder('o')
+                ->select('o.status AS status', 'COUNT(o.id) AS total')
+                ->andWhere('o.status IS NOT NULL')
+                ->groupBy('o.status')
+                ->getQuery()
+                ->getArrayResult();
+            foreach ($rows as $row) {
+                $counts[(string) $row['status']] = (int) $row['total'];
+            }
+
+            return $counts;
+        });
+
         // cache the orders awaiting delivery count for 5 min
         $ordersAwaitingDeliveryCount = $this->cache->get('orders_awaiting_delivery_count', function (ItemInterface $item) {
             $item->expiresAfter(5 * 60);
@@ -1209,7 +1388,7 @@ final class OrderService
                 ->getSingleScalarResult();
         });
 
-        return ['yesterdayOrders' => $yesterdayOrdersCount, 'priorityOrdersAwaiting' => $priorityOrdersAwaitingCount, 'ordersInTransit' => $ordersInTransitCount, 'ordersAwaitingDelivery' => $ordersAwaitingDeliveryCount, 'lifetimeOrders' => $lifetimeOrders, 'dayBeforeYesterdayOrders' => $dayBeforeYesterdayOrdersCount, 'lifetimeDeliveredOrders' => $lifetimeDeliveredOrders, 'yesterdayDeliveredOrders' => $yesterdayDeliveredOrders, 'newPlacedOrders' => $newPlacedOrdersCount];
+        return ['yesterdayOrders' => $yesterdayOrdersCount, 'priorityOrdersAwaiting' => $priorityOrdersAwaitingCount, 'ordersInTransit' => $ordersInTransitCount, 'ordersAwaitingDelivery' => $ordersAwaitingDeliveryCount, 'lifetimeOrders' => $lifetimeOrders, 'dayBeforeYesterdayOrders' => $dayBeforeYesterdayOrdersCount, 'lifetimeDeliveredOrders' => $lifetimeDeliveredOrders, 'yesterdayDeliveredOrders' => $yesterdayDeliveredOrders, 'newPlacedOrders' => $newPlacedOrdersCount, 'notDeliveredOrders' => $notDeliveredOrdersCount, 'statusCounts' => $statusCounts];
     }
 
     public function batchAssignDelivery(array $orders, User $deliveryPerson, \DateTime $scheduledDeliveryAt): int

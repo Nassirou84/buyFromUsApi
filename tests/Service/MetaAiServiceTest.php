@@ -73,7 +73,7 @@ final class MetaAiServiceTest extends TestCase
         self::assertSame('b64_json', $body['response_format']);
         self::assertSame('jpeg', $body['output_format'], 'the lightest format the catalog stores');
         self::assertSame([['image_url' => 'data:image/png;base64,' . base64_encode('png')]], $body['images']);
-        self::assertStringStartsWith('You are a senior e-commerce product photographer', $body['prompt']);
+        self::assertStringNotContainsString('photographer', $body['prompt'], 'polish keeps its prompt short');
         self::assertStringContainsString('Product: Nike Air Max 90', $body['prompt']);
     }
 
@@ -160,10 +160,36 @@ final class MetaAiServiceTest extends TestCase
         ]);
 
         self::assertStringContainsString('styled for its category (Chaussures)', $prompt);
-        self::assertStringContainsString('Shot: Show one person standing and wearing the product', $prompt);
+        self::assertStringContainsString('Shot: Show one person wearing the product', $prompt);
         // Outside the specs display, specs are facts for precision, not callouts to draw.
         self::assertStringNotContainsString('Key specifications to highlight', $prompt);
         self::assertStringContainsString('- Specification: Weight: 300 g', $prompt);
+    }
+
+    public function testFashionNeverGetsASpecGraphic(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('showcase', ['category' => 'Mode Homme', 'subcategory' => 'Montres et Bijoux', 'style' => 'specs']);
+
+        self::assertStringNotContainsString(MetaAiService::IMAGE_STYLES['specs'], $prompt);
+        self::assertStringContainsString('Add no text, specifications', $prompt);
+    }
+
+    public function testTheModelIsAskedToSpotFashionWhenTheCategoryDoesNot(): void
+    {
+        $unknown = MetaAiService::buildProductImagePrompt('showcase', ['title' => 'Casio F-91W', 'style' => 'specs']);
+        $fashion = MetaAiService::buildProductImagePrompt('showcase', ['category' => 'Mode Homme', 'style' => 'worn']);
+
+        self::assertStringContainsString('is this a fashion item', $unknown);
+        self::assertStringNotContainsString('is this a fashion item', $fashion);
+    }
+
+    public function testTheBackViewMayShowWhatThePhotosDoNot(): void
+    {
+        $back = MetaAiService::buildProductImagePrompt('showcase', ['title' => 'Casio F-91W', 'style' => 'back']);
+
+        self::assertStringContainsString('Only if none does', $back);
+        self::assertStringNotContainsString('never invent a side', $back);
+        self::assertStringNotContainsString('is this a fashion item', $back);
     }
 
     public function testAutoStyleShowsOtherProductsOnTheirOwn(): void

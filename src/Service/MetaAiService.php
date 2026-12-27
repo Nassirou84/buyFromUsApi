@@ -57,9 +57,20 @@ class MetaAiService
     /** Category words that mark a product as worn on the body (French or English). */
     private const APPAREL_PATTERN = '/\b(v[êe]tements?|chaussures?|habillement|mode|fashion|clothing|clothes|apparel|shoes?|sneakers?|bottes?|robes?|chemises?|pantalons?|vestes?)\b/iu';
 
-    private const APPAREL_DIRECTION = 'Show one person standing and wearing the product in a clean, bright, uncluttered '
-        . 'showroom, full length so the whole item is clearly visible. The product is the hero of the shot. Do not show '
-        . 'the face in close-up. For children\'s or baby items, use a mannequin instead of a person.';
+    private const APPAREL_DIRECTION = 'Show one person wearing the product, in the style of a leading sportswear '
+        . 'brand\'s online store: a plain light grey studio backdrop, soft even light and a relaxed, confident pose. Frame '
+        . 'the shot around the product so it fills the picture and is the sharp focus, cropping out what is not needed. '
+        . 'Everything else worn, shoes included when they are not the product, stays plain and understated. Add no logos '
+        . 'or text. Do not show the face in close-up. For children\'s or baby items, use a mannequin instead of a person.';
+
+    /** For a product whose category doesn't say it is fashion: the image model judges from the photos. */
+    private const FASHION_CHECK = 'Check the photos first: is this a fashion item (clothing, shoes, bags, watches, '
+        . 'jewelry, eyewear, hats, belts or any other wearable accessory)? If it is NOT, ignore this paragraph. If it is, '
+        . 'it overrides the Shot above, and add no text, specifications, labels, callouts or graphics of any kind. '
+        . self::APPAREL_DIRECTION;
+
+    private const MODEL_DEFAULT = 'Any person or mannequin shown has dark Black skin, unless the additional instructions '
+        . 'ask otherwise.';
 
     /** Showcase shot types, each with its art direction. `auto` picks one from the product's category. */
     public const IMAGE_STYLE_AUTO = 'auto';
@@ -74,8 +85,12 @@ class MetaAiService
         'studio' => 'Shoot the product on a seamless white or very light studio background, from a slightly different '
             . 'angle than the main reference photo but only showing sides visible in the reference photos, '
             . 'with soft even lighting and a subtle natural shadow.',
-        'detail' => 'Take a close-up macro shot of an important detail, material or feature of the product that is '
-            . 'clearly visible in the reference photos, with shallow depth of field.',
+        'detail' => 'Zoom right in on the product to show its quality: a close-up macro shot of its material, finish, '
+            . 'stitching or build, using a detail clearly visible in the reference photos, with shallow depth of field.',
+        'back' => 'Turn the product around and show its other side (the back). If it is something worn, show it worn, '
+            . 'seen from behind.',
+        'side' => 'Show the product from the side, in profile. If it is something worn, show it worn, seen from the side.',
+        'ports' => 'Take a sharp close-up of the product\'s ports, buttons and connectors as visible in the reference photos.',
     ];
 
     // The images API has no system message: this brief opens every prompt.
@@ -85,6 +100,8 @@ You produce clean, realistic, high-resolution catalog images that make customers
 The attached photo shows the real product: always keep it exactly as it is (shape, proportions, colours,
 materials, logos printed on the product itself, buttons, ports, stitching). Never invent features, never change
 the model or colour, never add extra products. Output exactly one image.
+The image must be lightweight for a fast web page (180 KB at most): keep backgrounds clean and simple, without
+grain, noise or busy textures that are not part of the product.
 TEXT;
 
     public function __construct(
@@ -112,7 +129,9 @@ TEXT;
 
         $body = [
             'model' => self::IMAGE_MODEL,
-            'prompt' => self::PHOTOGRAPHER_BRIEF . "\n\n" . self::buildProductImagePrompt($mode, $context),
+            // Polishing has its own short, complete brief: the photographer's one is only for new shots.
+            'prompt' => (self::IMAGE_MODE_POLISH === $mode ? '' : self::PHOTOGRAPHER_BRIEF . "\n\n")
+                . self::buildProductImagePrompt($mode, $context),
             // The source photo first: the prompt calls it the main reference.
             'images' => array_map(
                 static fn (Image $image): array => ['image_url' => $image->asDataUrl()],
@@ -203,6 +222,10 @@ TEXT;
         } else {
             $style = $context['style'] ?? null;
             $isApparel = 1 === preg_match(self::APPAREL_PATTERN, '' !== $category ? $category : $product);
+            // Fashion is shown, never annotated.
+            if ($isApparel && 'specs' === $style) {
+                $style = self::IMAGE_STYLE_AUTO;
+            }
             $direction = match (true) {
                 $isApparel && in_array($style, [self::IMAGE_STYLE_AUTO, 'worn'], true) => self::APPAREL_DIRECTION,
                 self::IMAGE_STYLE_AUTO === $style => self::IMAGE_STYLES['studio'],
@@ -210,6 +233,13 @@ TEXT;
             };
             $lines[] = 'Task: create a new showcase photo of this exact product, styled for its category' . ('' !== $category ? ' (' . $category . ')' : '') . '.';
             $lines[] = 'Shot: ' . $direction;
+            $lines[] = 'Model: ' . self::MODEL_DEFAULT;
+            if ($isApparel) {
+                $lines[] = 'Add no text, specifications, labels, callouts or graphics of any kind.';
+            } elseif (!in_array($style, ['detail', 'back', 'side', 'ports'], true)) {
+                // The check overrides the shot, so it is left out when a particular view was asked for.
+                $lines[] = self::FASHION_CHECK;
+            }
             // New models (e.g. a phone released recently) are often drawn as an older, better known one from the same
             // range: the photos, not the name, define what the product looks like.
             $references = (int) ($context['referenceCount'] ?? 0);
@@ -217,10 +247,14 @@ TEXT;
                 $lines[] = sprintf('The first attached image is the main reference photo; the %d other(s) show other views of the same product.', $references);
             }
             $lines[] = 'Product identity (most important): the attached photo(s) are the only truth about how this product looks. '
-                . 'The product name is context only: do NOT draw the product from your memory of that name or of similar or '
+                . 'Use the product name to recognise what the item is and how it is used. For how it looks, the photos win: '
+                . 'do NOT draw the product from your memory of that name or of similar or '
                 . 'previous models of the same range. Copy exactly the design visible in the photos: shape, proportions, camera '
                 . 'module and lens layout, buttons, ports, logos, colour and finish.';
-            $lines[] = 'Only show sides and details of the product that are visible in the photos; never invent a side, back or detail you cannot see.';
+            $lines[] = 'back' === $style
+                ? 'For the back, copy a reference photo that shows it. Only if none does, draw it as this exact product, '
+                    . 'recognised from its name, is made, keeping it plain: no invented logos, ports or features.'
+                : 'Only show sides and details of the product that are visible in the photos; never invent a side, back or detail you cannot see.';
             $specs = self::cleanList($context['specs'] ?? []);
             if ('specs' === $style && [] !== $specs) {
                 $lines[] = 'Key specifications to highlight:';

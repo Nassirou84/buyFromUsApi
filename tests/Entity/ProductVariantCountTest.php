@@ -37,11 +37,11 @@ final class ProductVariantCountTest extends TestCase
         self::assertSame($cheaper, $product->getFromPrice());
     }
 
-    public function testFromPriceIsTheItemsPriceWhenNoVariantIsCheaper(): void
+    public function testFromPriceIsAVariantsPriceEvenWhenTheItemIsCheaper(): void
     {
         $product = $this->product([['title' => 'Pro', 'price' => 200.0]]);
 
-        self::assertSame($product->getActualPrice(), $product->getFromPrice());
+        self::assertSame($product->getActualVariants()[0]['actualPrice'], $product->getFromPrice());
     }
 
     public function testNothingWithoutVariants(): void

@@ -75,6 +75,21 @@ final class GeminiVariantCleanupTest extends TestCase
         self::assertSame([], GeminiService::rebuildVariants([], $source), 'an empty list from the AI (all sizes merged) is kept');
     }
 
+    public function testMergingSizesNeverLosesAPicture(): void
+    {
+        $source = [
+            ['title' => 'Red / S', 'price' => 20],
+            ['title' => 'Red / M', 'price' => 22, 'image' => 'red.jpg'],
+            ['title' => 'Blue / S', 'price' => 21, 'image' => 'blue.jpg'],
+        ];
+
+        self::assertSame([
+            ['sourceIndex' => 1, 'title' => 'Rouge', 'price' => 22, 'image' => 'red.jpg'],
+            ['sourceIndex' => 2, 'title' => 'Blue / S', 'price' => 21, 'image' => 'blue.jpg'],
+        ], GeminiService::rebuildVariants([['index' => 0, 'title' => 'Rouge', 'merged' => [1]]], $source));
+        self::assertCount(2, GeminiService::rebuildVariants([], $source), 'sizes only, but with pictures');
+    }
+
     public function testGenerateProductContentCleansTheVariants(): void
     {
         $sentToAi = null;

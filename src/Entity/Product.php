@@ -111,6 +111,19 @@ class Product
     #[Assert\Url]
     private ?string $scrappingUrl = null;
 
+    // Where the product is bought from today. Same as scrappingUrl for a scraped product; the manager asks for it
+    // when the scrape failed. Required by the admin form only, so older products can have none.
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    #[Groups(['product:read:admin'])]
+    #[Assert\Url]
+    private ?string $currentSupplierLink = null;
+
+    // The product's id at the seller (an Amazon ASIN, for instance). Optional.
+    #[ORM\Column(length: 64, nullable: true)]
+    #[Groups(['product:read:admin'])]
+    #[Assert\Length(max: 64)]
+    private ?string $sellerAsin = null;
+
     #[ORM\Column(length: 255)]
     #[Groups(['product:read', 'order:read', 'wishlist:read', 'basket:read', 'order:read:admin', 'product_return:read'])]
     #[Assert\NotBlank]
@@ -154,6 +167,26 @@ class Product
     #[ORM\Column(nullable: true)]
     #[Groups(['product:read:details'])]
     private ?array $variants = null;
+
+    /**
+     * USD source cost of each variant, keyed by variant id. Kept apart from $variants, which shoppers can read
+     * (and which basket and order lines copy): costs are for admins only.
+     *
+     * @var array<string, float>|null
+     */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:admin'])]
+    private ?array $variantSourcePrices = null;
+
+    /**
+     * The source's own id of each variant (an Amazon ASIN, for instance), keyed by variant id: what a new scrape
+     * is matched on, since titles get renamed and translated. Admins only, like the costs.
+     *
+     * @var array<string, string>|null
+     */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['product:read:admin'])]
+    private ?array $variantSourceIds = null;
 
     #[ORM\Column(nullable: true)]
     #[Groups(['product:read:admin'])]
@@ -443,6 +476,32 @@ class Product
         return $this;
     }
 
+    public function getCurrentSupplierLink(): ?string
+    {
+        return $this->currentSupplierLink;
+    }
+
+    public function setCurrentSupplierLink(?string $currentSupplierLink): static
+    {
+        $link = null !== $currentSupplierLink ? trim($currentSupplierLink) : null;
+        $this->currentSupplierLink = '' === $link ? null : $link;
+
+        return $this;
+    }
+
+    public function getSellerAsin(): ?string
+    {
+        return $this->sellerAsin;
+    }
+
+    public function setSellerAsin(?string $sellerAsin): static
+    {
+        $asin = null !== $sellerAsin ? trim($sellerAsin) : null;
+        $this->sellerAsin = '' === $asin ? null : $asin;
+
+        return $this;
+    }
+
     public function getSeller(): ?string
     {
         return $this->seller;
@@ -479,7 +538,7 @@ class Product
         return $this;
     }
 
-    #[Groups(['product:read:admin', 'order:read:admin'])]
+    #[Groups(['product:read:admin', 'order:read:admin', 'product:read:details', 'product:read', 'basket:read', 'order:read'])]
     #[SerializedName('isAvailable')]
     public function isAvailable(): ?bool
     {
@@ -549,6 +608,58 @@ class Product
     public function setVariants(?array $variants): static
     {
         $this->variants = $variants;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, float>|null
+     */
+    public function getVariantSourcePrices(): ?array
+    {
+        return $this->variantSourcePrices;
+    }
+
+    /**
+     * Keeps only positive amounts.
+     *
+     * @param array<array-key, mixed> $prices variant id => USD source cost
+     */
+    public function setVariantSourcePrices(array $prices): static
+    {
+        $clean = [];
+        foreach ($prices as $id => $price) {
+            if (is_numeric($price) && (float) $price > 0) {
+                $clean[$id] = (float) $price;
+            }
+        }
+        $this->variantSourcePrices = [] === $clean ? null : $clean;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, string>|null
+     */
+    public function getVariantSourceIds(): ?array
+    {
+        return $this->variantSourceIds;
+    }
+
+    /**
+     * Keeps only non-empty strings.
+     *
+     * @param array<array-key, mixed> $ids variant id => the source's id
+     */
+    public function setVariantSourceIds(array $ids): static
+    {
+        $clean = [];
+        foreach ($ids as $id => $sourceId) {
+            if (is_string($sourceId) && '' !== trim($sourceId)) {
+                $clean[$id] = trim($sourceId);
+            }
+        }
+        $this->variantSourceIds = [] === $clean ? null : $clean;
 
         return $this;
     }
@@ -725,8 +836,9 @@ class Product
     }
 
     /**
-     * The lowest price the customer can pay for the product or one of its variants (the deal price while a deal is
-     * live), for the listing cards ("From 45 000 FCFA"). Null for a product without variants.
+     * The lowest price the customer can pick on the product page (the deal price while a deal is live), for the
+     * listing cards ("From 45 000 FCFA"). That is the cheapest variant: the product's own price only counts when a
+     * variant has no price and is sold at it. Null for a product without variants.
      */
     #[Groups(['product:read'])]
     public function getFromPrice(): ?float
@@ -737,11 +849,11 @@ class Product
         $deal = $this->getActiveDealItem();
         $prices = [];
         $main = $this->getActualPrice();
-        if (null !== $main && $main > 0) {
-            $prices[] = $main;
-        }
         foreach ($this->getActualVariants() ?? [] as $variant) {
-            $price = $variant['actualPrice'] ?? null;
+            if (null === self::getVariantLabel($variant)) {
+                continue;
+            }
+            $price = $variant['actualPrice'] ?? $main;
             if (is_numeric($price) && (float) $price > 0) {
                 $prices[] = (float) $price;
             }
@@ -1173,7 +1285,7 @@ class Product
         return $this->getLastPrice() - $this->getActualPrice();
     }
 
-    #[Groups(['product_return:read'])]
+    #[Groups(['product_return:read', 'assignDelivery:driver'])]
     public function getCoverImage(): ?string
     {
         $photos = $this->photos;

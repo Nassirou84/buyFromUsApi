@@ -51,4 +51,30 @@ final class DriverItinaryService
 
         return $itinaryId;
     }
+
+    /**
+     * Marks the given deliveries as started and sets each one's ETA from the route Google
+     * computed for them ({@see GoogleRoutesApiService::orderStopsByDistance()}). Deliveries at
+     * the same address are started together this way, from one route request.
+     *
+     * @param list<AssignDelivery>                                                           $assignDeliveries
+     * @param array{stops: list<array{id: int|string, cumulativeDurationSeconds: int}>, ...} $itinary
+     */
+    public function startDeliveries(array $assignDeliveries, array $itinary): void
+    {
+        $cumulativeSecondsById = array_column($itinary['stops'], 'cumulativeDurationSeconds', 'id');
+
+        $now = new DateTime();
+        foreach ($assignDeliveries as $assignDelivery) {
+            $assignDelivery->setIsStarted(true);
+            $assignDelivery->setStartedAt(clone $now);
+
+            $cumulativeSeconds = $cumulativeSecondsById[$assignDelivery->getId()] ?? null;
+            if (null !== $cumulativeSeconds) {
+                $assignDelivery->setEstimatedArrivalTime((clone $now)->modify('+' . $cumulativeSeconds . ' seconds'));
+            }
+        }
+
+        $this->entityManager->flush();
+    }
 }

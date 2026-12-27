@@ -63,4 +63,9 @@ framework:
                 complete_return:
                     from: !php/const App\Enumeration\ProductReturnStatusEnum::COLLECTED
                     to: !php/const App\Enumeration\ProductReturnStatusEnum::COMPLETED
+                # A driver refused the pickup and the customer never brought the parcel to the facility:
+                # the case is closed without a refund (see ProductReturnService::completeReturn).
+                close_refused_return:
+                    from: !php/const App\Enumeration\ProductReturnStatusEnum::INITIATED
+                    to: !php/const App\Enumeration\ProductReturnStatusEnum::COMPLETED
 

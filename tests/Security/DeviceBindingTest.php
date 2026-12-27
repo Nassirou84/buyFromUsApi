@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Security;
 
+use App\Service\DeviceTrustScheduler;
+use App\Enumeration\DeviceRecoveryStatusEnum;
 use App\Entity\Basket;
 use App\Entity\BlockedTransaction;
 use App\Entity\DeviceRecovery;
@@ -248,7 +250,7 @@ final class DeviceBindingTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
-    public function testSupportRecoveryNeedsTwoStrongChecksAndSchedulesTrust(): void
+    public function testSupportRecoveryNeedsTwoStrongChecksAndTrustsTheDeviceAtOnce(): void
     {
         $customer = $this->createUser('recover-me@test.com');
         $card = (new PaymentMethod())->setCustomer($customer)->setMethodType('card')->setCardLast4('4242');
@@ -264,17 +266,48 @@ final class DeviceBindingTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertSame('not_enough_checks', $this->response()['message']);
 
-        // Right card + phone: scheduled, not trusted yet.
+        // Right card + phone: the device is trusted right away (no waiting period).
         $this->signedRequest(null, 'POST', $url, ['deviceId' => $device->getId(), 'cardLast4' => '4242', 'phoneVerified' => true, 'note' => 'Called back on file number']);
         self::assertResponseStatusCodeSame(201);
+        self::assertSame('device_recovery_trusted', $this->response()['message']);
+        self::assertSame('completed', $this->response()['recovery']['status']);
 
         $this->em->clear();
         $reloaded = $this->em->getRepository(TrustedDevice::class)->find($device->getId());
-        self::assertFalse($reloaded->isTrusted());
-        self::assertTrue($reloaded->hasTrustScheduled());
-        self::assertGreaterThan(new \DateTimeImmutable('+47 hours'), $reloaded->getTrustScheduledAt());
-        self::assertNotNull($this->em->getRepository(DeviceRecovery::class)->findOneBy(['device' => $reloaded]));
+        self::assertTrue($reloaded->isTrusted());
+        self::assertFalse($reloaded->hasTrustScheduled());
+        $recovery = $this->em->getRepository(DeviceRecovery::class)->findOneBy(['device' => $reloaded]);
+        self::assertNotNull($recovery);
+        self::assertSame(DeviceRecoveryStatusEnum::COMPLETED, $recovery->getStatus());
         self::assertNotNull($this->em->getRepository(Notification::class)->findOneBy(['subjectUid' => (string) $device->getId()]));
+
+        // A second recovery of the same device is refused: it is already trusted.
+        $this->signedRequest(null, 'POST', $url, ['deviceId' => $device->getId(), 'cardLast4' => '4242', 'phoneVerified' => true]);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('device_already_trusted', $this->response()['message']);
+    }
+
+    public function testASupportRecoveryStillWaitingIsTrustedAtOnce(): void
+    {
+        // Scheduled with the old 48-hour wait, before recoveries became instant.
+        $customer = $this->createUser('old-recovery@test.com');
+        $device = $this->createDevice($customer, $this->newKey(), TrustedDeviceStatusEnum::PENDING);
+        $device->scheduleTrust(new \DateTimeImmutable('+40 hours'), DeviceTrustScheduler::REASON_SUPPORT);
+        $this->em->flush();
+
+        self::assertTrue(static::getContainer()->get(DeviceTrustScheduler::class)->promoteIfDue($device));
+        self::assertTrue($device->isTrusted());
+    }
+
+    public function testAnEmailConfirmedDeviceStillWaits(): void
+    {
+        $customer = $this->createUser('email-wait@test.com');
+        $device = $this->createDevice($customer, $this->newKey(), TrustedDeviceStatusEnum::PENDING);
+        $device->scheduleTrust(new \DateTimeImmutable('+40 hours'), DeviceTrustScheduler::REASON_EMAIL);
+        $this->em->flush();
+
+        self::assertFalse(static::getContainer()->get(DeviceTrustScheduler::class)->promoteIfDue($device));
+        self::assertFalse($device->isTrusted());
     }
 
     public function testRecoveryPinCanOnlyBeSetFromATrustedDevice(): void

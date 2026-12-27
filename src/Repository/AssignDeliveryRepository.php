@@ -48,12 +48,36 @@ class AssignDeliveryRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    /**
+     * Whether the driver has a delivery started but not completed yet, other than $excludedIds.
+     *
+     * @param list<int> $excludedIds
+     */
+    public function hasDeliveryInProgressForDriver(User $driver, array $excludedIds = []): bool
+    {
+        $queryBuilder = $this->createQueryBuilder('a')
+            ->select('COUNT(a.id)')
+            ->andWhere('a.driver = :driver')
+            ->andWhere('a.isStarted = true')
+            ->andWhere('a.isCompleted = false OR a.isCompleted IS NULL')
+            ->setParameter('driver', $driver);
+
+        if ([] !== $excludedIds) {
+            $queryBuilder->andWhere('a.id NOT IN (:excludedIds)')->setParameter('excludedIds', $excludedIds);
+        }
+
+        return (int) $queryBuilder->getQuery()->getSingleScalarResult() > 0;
+    }
+
+    // Past completions only: today's are already covered by findTodayForDriver().
     public function createCompletedForDriverQueryBuilder(User $driver): QueryBuilder
     {
         return $this->createQueryBuilder('a')
             ->andWhere('a.driver = :driver')
             ->andWhere('a.isCompleted = true')
+            ->andWhere('a.completedAt < :todayStart')
             ->setParameter('driver', $driver)
+            ->setParameter('todayStart', new DateTime('today'))
             ->orderBy('a.completedAt', 'DESC');
     }
 

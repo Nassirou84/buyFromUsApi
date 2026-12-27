@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Entity\AssignDelivery;
-use App\Entity\Order;
 use InvalidArgumentException;
 use RuntimeException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
@@ -57,7 +56,7 @@ final class GoogleRoutesApiService
     {
         $stops = [];
         foreach ($assignDeliveries as $assignDelivery) {
-            $order = $this->resolveOrder($assignDelivery);
+            $order = $assignDelivery->getResolvedOrder();
 
             $stops[] = [
                 'id' => $assignDelivery->getId(),
@@ -68,15 +67,6 @@ final class GoogleRoutesApiService
         }
 
         return $stops;
-    }
-
-    private function resolveOrder(AssignDelivery $assignDelivery): ?Order
-    {
-        return match ($assignDelivery->getType()) {
-            AssignDelivery::TYPE_RETURN_COLLECTION => $assignDelivery->getProductReturn()?->getReturnOrder(),
-            AssignDelivery::TYPE_REDELIVERY_RETURN_ITEM => $assignDelivery->getProductReturnItem()?->getOrderItem()?->getCurrentOrder(),
-            default => $assignDelivery->getAssignOrder(),
-        };
     }
 
     /**

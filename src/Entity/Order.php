@@ -825,6 +825,7 @@ class Order
     /**
      * @return Collection<int, ProductReturn>
      */
+    #[Groups(['order:read:details'])]
     public function getProductReturns(): Collection
     {
         return $this->productReturns;
