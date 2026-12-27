@@ -49,7 +49,7 @@ final class MetaAiController extends AbstractController
      * (ImageFormatConverter::MAX_OUTPUT_BYTES). multipart/form-data:
      * - `mode`: `polish` (clean the source photo into the main image) or `showcase` (stage it in a new shot)
      * - the source photo: an uploaded `image` file or a remote `imageUrl` (e.g. a photo scraped from Amazon)
-     * - `style` (showcase only): one of MetaAiService::IMAGE_STYLES
+     * - `style` (showcase only): one of MetaAiService::IMAGE_STYLES; `auto` when omitted
      * - optional context: `title`, `brand`, `category`, `subcategory`, `description`, `features[]`, `specs[]`
      *   ("Name: value"), `instructions`, `aspectRatio`. The product details make the shot precise; any text
      *   drawn on the image is in French.
@@ -67,7 +67,7 @@ final class MetaAiController extends AbstractController
         if (!in_array($mode, MetaAiService::IMAGE_MODES, true)) {
             return new JsonResponse(['error' => 'Unsupported mode'], Response::HTTP_BAD_REQUEST);
         }
-        $style = (string) $input->get('style', '');
+        $style = (string) $input->get('style', '') ?: MetaAiService::IMAGE_STYLE_AUTO;
         if (MetaAiService::IMAGE_MODE_SHOWCASE === $mode && !array_key_exists($style, MetaAiService::IMAGE_STYLES)) {
             return new JsonResponse(['error' => 'Unsupported style'], Response::HTTP_BAD_REQUEST);
         }

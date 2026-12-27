@@ -12,6 +12,7 @@ use Throwable;
 
 use function array_slice;
 use function count;
+use function in_array;
 use function is_array;
 use function is_string;
 use function sprintf;
@@ -53,8 +54,17 @@ class MetaAiService
     private const MAX_FACT_FEATURES = 6;
     private const MAX_DESCRIPTION_LENGTH = 800;
 
-    /** Showcase shot types, each with its art direction. */
+    /** Category words that mark a product as worn on the body (French or English). */
+    private const APPAREL_PATTERN = '/\b(v[êe]tements?|chaussures?|habillement|mode|fashion|clothing|clothes|apparel|shoes?|sneakers?|bottes?|robes?|chemises?|pantalons?|vestes?)\b/iu';
+
+    private const APPAREL_DIRECTION = 'Show one person standing and wearing the product in a clean, bright, uncluttered '
+        . 'showroom, full length so the whole item is clearly visible. The product is the hero of the shot. Do not show '
+        . 'the face in close-up. For children\'s or baby items, use a mannequin instead of a person.';
+
+    /** Showcase shot types, each with its art direction. `auto` picks one from the product's category. */
+    public const IMAGE_STYLE_AUTO = 'auto';
     public const IMAGE_STYLES = [
+        self::IMAGE_STYLE_AUTO => '',
         'worn' => 'Show a person naturally wearing or using the product, as a fashion or lifestyle model would. '
             . 'The product is the hero of the shot: in focus, clearly visible and well lit. Do not show the face in close-up.',
         'specs' => 'Create a clean product infographic: the product on a plain light background with a few tidy callouts '
@@ -192,7 +202,12 @@ TEXT;
                 . 'tags and labels. Do not remove, add, move or restyle anything.';
         } else {
             $style = $context['style'] ?? null;
-            $direction = self::IMAGE_STYLES[$style] ?? self::IMAGE_STYLES['lifestyle'];
+            $isApparel = 1 === preg_match(self::APPAREL_PATTERN, '' !== $category ? $category : $product);
+            $direction = match (true) {
+                $isApparel && in_array($style, [self::IMAGE_STYLE_AUTO, 'worn'], true) => self::APPAREL_DIRECTION,
+                self::IMAGE_STYLE_AUTO === $style => self::IMAGE_STYLES['studio'],
+                default => self::IMAGE_STYLES[$style] ?? self::IMAGE_STYLES['lifestyle'],
+            };
             $lines[] = 'Task: create a new showcase photo of this exact product, styled for its category' . ('' !== $category ? ' (' . $category . ')' : '') . '.';
             $lines[] = 'Shot: ' . $direction;
             // New models (e.g. a phone released recently) are often drawn as an older, better known one from the same

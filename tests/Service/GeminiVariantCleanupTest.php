@@ -85,6 +85,7 @@ final class GeminiVariantCleanupTest extends TestCase
                 'title' => 'Chemise',
                 'variants' => [['index' => 0, 'title' => 'Rouge'], ['index' => 3, 'title' => 'Bleu']],
                 'sizeType' => 'clothing',
+                'isApparel' => true,
             ]);
         });
 
@@ -115,5 +116,39 @@ final class GeminiVariantCleanupTest extends TestCase
 
         self::assertNull($product['sizeType']);
         self::assertSame([], $product['variants']);
+    }
+
+    public function testOnlyTextFieldsComeFromTheAi(): void
+    {
+        $platform = new InMemoryPlatform((string) json_encode([
+            'title' => 'Téléviseur',
+            'usdPrice' => 1,
+            'description' => '',
+            'details' => [['type' => 'Résolution', 'value' => '4K']],
+            'invented' => 'x',
+        ]));
+
+        $product = (new GeminiService($platform))->generateProductContentFor([
+            'title' => 'TV',
+            'usdPrice' => 300,
+            'description' => 'A TV',
+            'details' => [['type' => 'Resolution', 'value' => '4K'], ['type' => 'Rank', 'value' => '#1']],
+        ]);
+
+        self::assertSame('Téléviseur', $product['title']);
+        self::assertSame(300, $product['usdPrice']);
+        self::assertSame('A TV', $product['description'], 'an empty answer keeps the original');
+        self::assertSame([['type' => 'Résolution', 'value' => '4K']], $product['details']);
+        self::assertArrayNotHasKey('invented', $product);
+    }
+
+    public function testNonApparelKeepsEverySize(): void
+    {
+        $source = [['title' => '55 inch'], ['title' => '65 inch']];
+
+        self::assertSame(
+            [['sourceIndex' => 0, 'title' => '55 inch'], ['sourceIndex' => 1, 'title' => '65 pouces']],
+            GeminiService::rebuildVariants([['index' => 1, 'title' => '65 pouces']], $source, true),
+        );
     }
 }

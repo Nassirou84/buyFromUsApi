@@ -13,6 +13,8 @@ class GeminiService
 {
   private const MODEL = 'gemini-3.5-flash-lite';
 
+  private const TEXT_FIELDS = ['title', 'description', 'customerSays', 'features', 'keywords', 'details'];
+
   /**
    * Variant titles that are dropped before the AI even sees them: phones locked to a carrier, and any
    * variant bundling a warranty / protection plan. The AI applies the same rules; this is the backstop.
@@ -44,35 +46,35 @@ class GeminiService
   {
 
     $systemInstruction = <<<TEXT
-You are an expert e-commerce catalog localizer and product specification generator.
-Your job is to process raw product JSON data and return a modified version in French.
+You are a French e-commerce catalog editor. You receive the JSON of one product, usually scraped from a retailer. Translate it, polish it, keep what is useful and accurate, and delete what is wrong.
 
-CRITICAL RULES:
-1. OUTPUT FORMAT: Respond STRICTLY with valid JSON. Do not wrap the output in markdown backticks (no ```json). Do not add introductory or concluding text. Return ONLY the raw JSON object.
-2. TRANSLATION REQUIREMENTS:
-   - Translate all text values into natural, fluent French for an e-commerce context.
-   - The final output must contain ONLY the French version (no English left in translated fields).
-   - Fields to generate/translate into French: "title", "description", "customerSays", "features", and every object inside the "details" array.
-3. SPECIFICATIONS & DETAILS TRANSLATION:
-  - Generate a more detailed and accurate French description for the product.
-   - For every item in "details", translate BOTH the key names ("type" or "name") AND their corresponding "value".
-   - Convert imperial measurement units to French/metric standards where applicable (e.g., "inches" -> "pouces", "pounds" -> "livres", "hertz" -> "Hertz", "Table Mount" -> "Montage sur table").
-   - Retain standard international technical acronyms and brand names as-is (e.g., "4K", "HDMI", "USB", "Wi-Fi", "Bluetooth", "Dolby Vision", "QLED", "Mini LED", "ATSC", "HEVC", "TOSHIBA", "AirPlay", "Google Cast").
-4. PRESERVE STRUCTURE & METADATA:
-   - Keep all non-text metadata fields intact with their exact original types and values (e.g., "id", "createdAt", "usdPrice", "overallRating", "asin", "urls", etc.).
-   - Preserve the exact order and structure of keys in the input JSON.
-   - "variants" is the only exception: clean it up according to rule 6.
-6. VARIANTS CLEAN-UP (the "variants" array; every input variant has a numeric "index"):
+1. OUTPUT: return ONLY one valid JSON object, with no markdown fences and no text around it. JSON key names stay exactly as in the input, in English: never translate or rename a key.
+
+2. REWRITE IN FRENCH: do not translate word for word. Write new, clearer French text for "title", "description", "features" and "details", based on the original. "customerSays" and "keywords" must be in natural French too.
+   - Keep as much of the useful information of the original as possible: every relevant specification, number, model and attribute must survive in the new text.
+   - Title: a clearer title built from the original one, with brand, product type, model and the main attributes. No keyword stuffing or promotional words.
+   - Description: a complete, well-structured text that keeps the detail of the original. Do not shorten it into a summary.
+   - In "details", write BOTH the label (the text held by "type" or "name") AND the text held by "value" in French, for every entry you keep.
+   - Keep brand names, model numbers and standard acronyms as they are (4K, HDMI, USB, Wi-Fi, Bluetooth, QLED...).
+   - Write units in French (inches -> pouces, pounds -> livres). Never change a number unless you convert it correctly to another unit.
+
+3. CLEAN-UP AND COMPLETION:
+   - Delete unnecessary data: retailer names and retailer-only offers (Amazon, Walmart, Best Buy, Prime...), prices, promotions, shipping, return and warranty wording, links, HTML leftovers, rankings such as best sellers rank, review counts, and empty or "N/A" entries.
+   - Delete statements that contradict the rest of the input. When two values conflict and you cannot tell which is right, delete both.
+   - Remove duplicate or redundant features and details.
+   - Add missing details from your own knowledge, but only when you are certain they apply to this exact brand, model and version. If you are not sure, leave them out. Use the same entry structure as the other details.
+   - Never add or guess the condition, accessories included in the box, warranty, price, availability or customer opinions.
+   - Keep at most 50 details, the most useful to a buyer first.
+
+4. VARIANTS CLEAN-UP (the "variants" array; every input variant has a numeric "index"):
    - Return "variants" as an array of objects with exactly two keys: "index" (the "index" of the input variant you keep, unchanged) and "title" (that variant's title translated into French). Never invent an index.
-   - SIZES: sizes are chosen separately on our store. Variants that are identical except for their size (e.g. "Red / S", "Red / M", "Red / L", or "Size 9", "Size 10") must be merged into ONE variant: keep a single one of them (the cheapest) and remove the size from its title (e.g. "Rouge"). If ALL variants differ only by size, return an empty "variants" array.
+   - FIRST decide what the product is, and add a top-level boolean key "isApparel": true ONLY for things a person wears in a clothing or shoe size (clothes, shoes, boots, socks, underwear and the like). false for electronics, computers, phones, TVs, appliances, furniture and everything else.
+   - SIZES, only when "isApparel" is true: sizes are chosen separately on our store. Variants that are identical except for their size (e.g. "Red / S", "Red / M", "Red / L", or "Size 9", "Size 10") must be merged into ONE variant: keep a single one of them (the cheapest) and remove the size from its title (e.g. "Rouge"). Keep every difference of color, material or quality. If ALL variants differ only by size, return an empty "variants" array.
+   - When "isApparel" is false, NEVER merge or remove a variant because of its size: screen size, storage, memory, capacity and dimensions are all different products. Keep them all.
    - PHONES: remove every variant tied to a specific carrier (Verizon, AT&T, T-Mobile, Cricket, Boost, etc.). Keep only the unlocked ("Unlocked" / "Débloqué") versions; when several remain, they still differ by other attributes (storage, color, ...).
    - WARRANTIES: remove every variant that includes or adds a warranty, protection plan, AppleCare or similar service.
    - Keep every other variant (color, storage, capacity, pack size, model, ...), in the input order.
-7. SIZE TYPE: add a top-level key "sizeType" when the product is sold by size (you merged size variants, or the product is clothing/footwear sized like that), otherwise null. One of: "clothing" (adult clothes sized XS, S, M, L, XL...), "pants" (adult waist sizes), "shoe" (adult shoes), "baby_clothing" (baby clothes sized Newborn, 0-3 months... up to 24 months), "kids_clothing" (children's clothes sized 2T-5T or 6 to 16), "kids_shoe" (children's and toddler shoes, US sizes ending in C or Y).
-5. REFINEMENT:
-   - Improve the clarity, grammar, and style of the French text while maintaining the original meaning.
-   - Ensure that product titles and descriptions are polished and suitable for an e-commerce catalog.
-   - Remove any redundant or duplicate details in the product specifications. And keep the product details elements to max 50 items.
+5. SIZE TYPE: add a top-level key "sizeType" when "isApparel" is true and it is sized like one of the following, otherwise null. One of: "clothing" (adult clothes sized XS, S, M, L, XL...), "pants" (adult waist sizes), "shoe" (adult shoes), "baby_clothing" (baby clothes sized Newborn, 0-3 months... up to 24 months), "kids_clothing" (children's clothes sized 2T-5T or 6 to 16), "kids_shoe" (children's and toddler shoes, US sizes ending in C or Y).
 TEXT;
 
     $sourceVariants = is_array($data['variants'] ?? null) ? array_values($data['variants']) : [];
@@ -85,11 +87,49 @@ TEXT;
 
     $raw = $this->platform->invoke(self::MODEL, $messages)->getResult()->getContent();
 
-    $product = $this->decodeJson($raw);
-    $product['variants'] = self::rebuildVariants($product['variants'] ?? null, $sourceVariants);
-    $product['sizeType'] = SizeTypeEnum::tryFrom((string) ($product['sizeType'] ?? ''))?->value;
+    $product = self::mergeText($data, $this->decodeJson($raw));
+    // Backstop: outside clothing and shoes, a variant the model dropped is put back.
+    $isApparel = true === $product['isApparel'];
+    unset($product['isApparel']);
+    $product['variants'] = self::rebuildVariants($product['variants'] ?? null, $sourceVariants, !$isApparel);
+    $product['sizeType'] = $isApparel ? SizeTypeEnum::tryFrom((string) ($product['sizeType'] ?? ''))?->value : null;
 
     return $product;
+  }
+
+  /**
+   * The source product with only the AI's cleaned text laid over it, so prices, ids, links and other
+   * metadata can never be altered by the model. A text field is replaced when the AI returned a non-empty
+   * value of the same type; the description, features and details may also be filled in when missing.
+   *
+   * @param array<string, mixed> $source
+   * @param array<string, mixed> $ai
+   *
+   * @return array<string, mixed>
+   */
+  private static function mergeText(array $source, array $ai): array
+  {
+    foreach (self::TEXT_FIELDS as $field) {
+      $value = $ai[$field] ?? null;
+      if (empty($value)) {
+        continue;
+      }
+      $current = $source[$field] ?? null;
+      $fillable = null === $current && match ($field) {
+        'description' => is_string($value),
+        'features', 'details' => is_array($value),
+        default => false,
+      };
+      if ($fillable || gettype($value) === gettype($current)) {
+        $source[$field] = $value;
+      }
+    }
+    // Read by the caller; none of these is a text field.
+    $source['isApparel'] = $ai['isApparel'] ?? null;
+    $source['variants'] = $ai['variants'] ?? null;
+    $source['sizeType'] = $ai['sizeType'] ?? null;
+
+    return $source;
   }
 
   /**
@@ -143,7 +183,7 @@ TEXT;
    *
    * @return list<array<string, mixed>>
    */
-  public static function rebuildVariants(mixed $aiVariants, array $sourceVariants): array
+  public static function rebuildVariants(mixed $aiVariants, array $sourceVariants, bool $keepAll = false): array
   {
     $allowed = [];
     foreach (self::prepareVariantsForAi($sourceVariants) as $prepared) {
@@ -153,6 +193,15 @@ TEXT;
     if (!is_array($aiVariants) || !array_is_list($aiVariants)) {
       return array_map(
         static fn (int $index): array => ['sourceIndex' => $index] + $sourceVariants[$index],
+        array_keys($allowed),
+      );
+    }
+
+    if ($keepAll) {
+      // Every allowed variant, in source order, with the AI's title where it gave one.
+      $titled = array_column(array_filter($aiVariants, 'is_array'), null, 'index');
+      $aiVariants = array_map(
+        static fn (int $index): array => $titled[$index] ?? ['index' => $index],
         array_keys($allowed),
       );
     }

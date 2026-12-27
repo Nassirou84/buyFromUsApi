@@ -160,10 +160,17 @@ final class MetaAiServiceTest extends TestCase
         ]);
 
         self::assertStringContainsString('styled for its category (Chaussures)', $prompt);
-        self::assertStringContainsString('Shot: ' . MetaAiService::IMAGE_STYLES['worn'], $prompt);
+        self::assertStringContainsString('Shot: Show one person standing and wearing the product', $prompt);
         // Outside the specs display, specs are facts for precision, not callouts to draw.
         self::assertStringNotContainsString('Key specifications to highlight', $prompt);
         self::assertStringContainsString('- Specification: Weight: 300 g', $prompt);
+    }
+
+    public function testAutoStyleShowsOtherProductsOnTheirOwn(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('showcase', ['category' => 'Electronique', 'style' => 'auto']);
+
+        self::assertStringContainsString('Shot: ' . MetaAiService::IMAGE_STYLES['studio'], $prompt);
     }
 
     public function testShowcaseUsesTheKnownProductDetailsForPrecision(): void
