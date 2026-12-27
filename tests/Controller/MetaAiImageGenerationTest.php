@@ -200,7 +200,6 @@ final class MetaAiImageGenerationTest extends WebTestCase
     {
         yield 'no mode' => [[], true];
         yield 'unknown mode' => [['mode' => 'enhance'], true];
-        yield 'showcase without style' => [['mode' => 'showcase'], true];
         yield 'unknown style' => [['mode' => 'showcase', 'style' => 'cartoon'], true];
         yield 'unsupported aspect ratio' => [['mode' => 'polish', 'aspectRatio' => '21:9'], true];
         yield 'instructions too long' => [['mode' => 'polish', 'instructions' => str_repeat('a', 1001)], true];
@@ -291,7 +290,7 @@ final class MetaAiImageGenerationTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
-    public function testAGeneratedImageOver1MbIsCompressedUnder1Mb(): void
+    public function testAHeavyGeneratedImageIsCompressedUnderTheLimit(): void
     {
         $this->loginAs(['ROLE_ADMIN']);
         $heavy = ImageFormatConverterTest::noise(700, 700, 'png');

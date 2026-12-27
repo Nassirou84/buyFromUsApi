@@ -8,6 +8,7 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Post;
+use App\Enumeration\ProductReturnStatusEnum;
 use App\Filter\ProductReturnKeywordFilter;
 use App\Repository\ProductReturnRepository;
 use DateTime;
@@ -16,6 +17,7 @@ use Doctrine\Common\Collections\Collection;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Groups;
+use Symfony\Component\Serializer\Attribute\SerializedName;
 use Symfony\Component\Validator\Constraints as Assert;
 
 #[ApiResource(
@@ -28,6 +30,8 @@ use Symfony\Component\Validator\Constraints as Assert;
             security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['product_return:read', 'product_return:read:admin']],
             filters: ['return_request.search_filter', ProductReturnKeywordFilter::class],
+            // Most recent returns first; id breaks ties between returns opened at the same second.
+            order: ['createdAt' => 'DESC', 'id' => 'DESC'],
         ),
         new Post(
             routeName: 'app_product_return',
@@ -41,11 +45,13 @@ class ProductReturn
 {
     public const STORE_CREDIT = 'credit';
     public const REFUND = 'refund';
+    /** Days after a driver refused the pickup before the case can be closed without a refund. */
+    public const REFUSED_PICKUP_CLOSE_DELAY_DAYS = 14;
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
-    #[Groups(['product_return:read', 'assignDelivery:read'])]
+    #[Groups(['product_return:read', 'assignDelivery:read', 'order:read:details'])]
     /** @phpstan-ignore-next-line */
     private ?int $id = null;
 
@@ -62,25 +68,25 @@ class ProductReturn
 
     #[ORM\Column]
     #[Assert\NotNull]
-    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver'])]
+    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver', 'order:read:details'])]
     private ?DateTime $createdAt = null;
 
     #[ORM\Column(length: 255)]
-    #[Groups(['product_return:read'])]
+    #[Groups(['product_return:read', 'order:read:details'])]
     #[Assert\NotNull]
     private ?string $refundtype = null;
 
     #[ORM\Column(length: 255, nullable: true)]
-    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver'])]
+    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver', 'order:read:details'])]
     private ?string $additionalDetails = null;
 
     #[ORM\Column(length: 255)]
-    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver'])]
+    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver', 'order:read:details'])]
     #[Assert\NotNull]
     private ?string $uid = null;
 
     #[ORM\Column(length: 20)]
-    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver'])]
+    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver', 'order:read:details'])]
     #[Assert\NotNull]
     private ?string $status = null;
 
@@ -88,24 +94,38 @@ class ProductReturn
      * @var Collection<int, ProductReturnItem>
      */
     #[ORM\OneToMany(targetEntity: ProductReturnItem::class, mappedBy: 'productReturn', cascade: ['persist', 'remove'], orphanRemoval: true)]
-    #[Groups(['product_return:read', 'assignDelivery:driver'])]
+    #[Groups(['product_return:read', 'assignDelivery:driver', 'order:read:details'])]
     private Collection $returnItems;
 
+    // Admin-only internal note about the return; never shown to the customer (unlike $additionalDetails,
+    // which is what the customer themselves wrote when opening the return).
     #[ORM\Column(type: Types::TEXT, nullable: true)]
     #[Groups(['product_return:read'])]
     private ?string $returnNote = null;
 
     #[ORM\Column(nullable: true)]
-    #[Groups(['product_return:read'])]
+    #[Groups(['product_return:read', 'order:read:details'])]
     private ?int $totalToBeRefunded = null;
 
     #[ORM\Column(nullable: true)]
-    #[Groups(['product_return:read'])]
+    #[Groups(['product_return:read', 'order:read:details'])]
     private ?DateTime $completedAt = null;
 
     #[ORM\ManyToOne]
     #[Groups(['product_return:read:admin'])]
     private ?User $completedBy = null;
+
+    /** The admin who opened the return for the customer; null when the customer opened it on the storefront. */
+    #[ORM\ManyToOne]
+    private ?User $createdBy = null;
+
+    /** When the customer brought the parcel to the facility and an admin collected it there. */
+    #[ORM\Column(nullable: true)]
+    private ?DateTime $collectedAtFacilityAt = null;
+
+    /** The admin who collected the return at the facility. */
+    #[ORM\ManyToOne]
+    private ?User $collectedAtFacilityBy = null;
 
     /**
      * @var Collection<int, Refund>
@@ -119,6 +139,9 @@ class ProductReturn
      */
     #[ORM\OneToMany(targetEntity: AssignDelivery::class, mappedBy: 'productReturn')]
     private Collection $assignDeliveries;
+
+    #[ORM\Column(nullable: true)]
+    private ?bool $isDeniedCollection = null;
 
     public function __construct()
     {
@@ -283,6 +306,61 @@ class ProductReturn
         return $this;
     }
 
+    public function getCreatedBy(): ?User
+    {
+        return $this->createdBy;
+    }
+
+    public function setCreatedBy(?User $createdBy): static
+    {
+        $this->createdBy = $createdBy;
+
+        return $this;
+    }
+
+    /** Name of the admin who opened the return for the customer; null when the customer opened it. */
+    #[Groups(['product_return:read:admin'])]
+    public function getCreatedByAdminName(): ?string
+    {
+        return $this->createdBy?->getFullName();
+    }
+
+    public function getCollectedAtFacilityAt(): ?DateTime
+    {
+        return $this->collectedAtFacilityAt;
+    }
+
+    public function getCollectedAtFacilityBy(): ?User
+    {
+        return $this->collectedAtFacilityBy;
+    }
+
+    public function markCollectedAtFacility(User $collectedBy, DateTime $collectedAt): static
+    {
+        $this->collectedAtFacilityBy = $collectedBy;
+        $this->collectedAtFacilityAt = $collectedAt;
+
+        return $this;
+    }
+
+    /**
+     * Who collected the return at the facility and when; null when it wasn't collected there.
+     *
+     * @return array{collectedAt: DateTime, collectedByName: string}|null
+     */
+    #[Groups(['product_return:read:admin'])]
+    public function getFacilityCollection(): ?array
+    {
+        if (null === $this->collectedAtFacilityAt) {
+            return null;
+        }
+
+        return [
+            'collectedAt' => $this->collectedAtFacilityAt,
+            'collectedByName' => $this->collectedAtFacilityBy?->getFullName() ?? '',
+        ];
+    }
+
     public function getCompletedBy(): ?User
     {
         return $this->completedBy;
@@ -331,5 +409,104 @@ class ProductReturn
         }
 
         return $this;
+    }
+
+    public function isDeniedCollection(): ?bool
+    {
+        return $this->isDeniedCollection;
+    }
+
+    public function setIsDeniedCollection(?bool $isDeniedCollection): static
+    {
+        $this->isDeniedCollection = $isDeniedCollection;
+
+        return $this;
+    }
+
+    /** A driver refused a pickup of this return (it stays initiated until a new pickup collects it). */
+    #[Groups(['product_return:read:admin', 'product_return:fleet'])]
+    #[SerializedName('isDeniedCollection')]
+    public function getIsDeniedCollection(): bool
+    {
+        return true === $this->isDeniedCollection;
+    }
+
+    /** The latest pickup a driver refused, or null when none was refused. */
+    public function findLatestRefusedPickup(): ?AssignDelivery
+    {
+        $latest = null;
+        foreach ($this->assignDeliveries as $assignment) {
+            if (AssignDelivery::TYPE_RETURN_COLLECTION !== $assignment->getType() || true !== $assignment->isReturnDenied()) {
+                continue;
+            }
+            if (null === $latest || $assignment->getCompletedAt() > $latest->getCompletedAt()) {
+                $latest = $assignment;
+            }
+        }
+
+        return $latest;
+    }
+
+    /** A pickup assigned to a driver that isn't done yet (refused pickups are done). */
+    public function hasPendingPickup(): bool
+    {
+        return $this->assignDeliveries->exists(
+            static fn (int $key, AssignDelivery $assignment): bool => AssignDelivery::TYPE_RETURN_COLLECTION === $assignment->getType()
+                && true !== $assignment->isCompleted()
+                && true !== $assignment->isReturnDenied()
+        );
+    }
+
+    /**
+     * When a return whose pickup was refused can be closed without a refund: REFUSED_PICKUP_CLOSE_DELAY_DAYS
+     * after the latest refusal, giving the customer time to bring the parcel to the facility. Null when the
+     * return isn't waiting after a refusal (never refused, or already collected or closed).
+     */
+    #[Groups(['product_return:read:admin'])]
+    public function getRefusedCloseAvailableAt(): ?\DateTimeImmutable
+    {
+        if (ProductReturnStatusEnum::INITIATED->value !== $this->status || true !== $this->isDeniedCollection) {
+            return null;
+        }
+        $refusedAt = $this->findLatestRefusedPickup()?->getCompletedAt();
+        if (null === $refusedAt) {
+            return null;
+        }
+
+        return \DateTimeImmutable::createFromMutable($refusedAt)->modify(sprintf('+%d days', self::REFUSED_PICKUP_CLOSE_DELAY_DAYS));
+    }
+
+    /**
+     * What each driver reported at a pickup of this return, oldest first: whether it was
+     * collected or refused (and why), and their own check of every returned item. A pickup
+     * that isn't done yet is listed with no outcome.
+     *
+     * @return list<array{driverName: string, scheduledFor: ?\DateTime, createdAt: ?\DateTime, isStarted: bool, isCompleted: bool, completedAt: ?\DateTime, isDenied: bool, deniedReason: ?string, signedName: ?string, collectedBy: ?string, checks: list<array<string, mixed>>}>
+     */
+    #[Groups(['product_return:read:admin', 'product_return:fleet'])]
+    public function getCollectionReports(): array
+    {
+        $reports = [];
+        foreach ($this->assignDeliveries as $assignment) {
+            if (AssignDelivery::TYPE_RETURN_COLLECTION !== $assignment->getType()) {
+                continue;
+            }
+            $reports[] = [
+                'driverName' => $assignment->getDriver()?->getFullName() ?? '',
+                'scheduledFor' => $assignment->getScheduledFor(),
+                'createdAt' => $assignment->getCreatedAt(),
+                'isStarted' => (bool) $assignment->isStarted(),
+                'isCompleted' => (bool) $assignment->isCompleted(),
+                'completedAt' => $assignment->getCompletedAt(),
+                'isDenied' => true === $assignment->isReturnDenied(),
+                'deniedReason' => $assignment->getDeniedReason(),
+                'signedName' => $assignment->getSignedName(),
+                'collectedBy' => $assignment->getCollectedBy(),
+                'checks' => $assignment->getCollectionChecks() ?? [],
+            ];
+        }
+        usort($reports, static fn (array $a, array $b): int => ($a['createdAt'] <=> $b['createdAt']));
+
+        return $reports;
     }
 }

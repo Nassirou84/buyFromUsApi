@@ -37,6 +37,8 @@ use const PHP_URL_SCHEME;
 #[IsGranted('ROLE_ADMIN')]
 final class MetaAiController extends AbstractController
 {
+    /** A clean-up done by the server itself, without the image model. */
+    private const MODE_QUICK = 'quick';
     private const MAX_INSTRUCTIONS_LENGTH = 1000;
     private const MAX_SPECS = 12;
     private const MAX_FEATURES = 6;
@@ -45,11 +47,12 @@ final class MetaAiController extends AbstractController
     private const REFERENCE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/avif'];
 
     /**
-     * One catalog image per call, so the admin sees results as they arrive. Always under 1 MB
+     * One catalog image per call, so the admin sees results as they arrive. Always under 180 KB
      * (ImageFormatConverter::MAX_OUTPUT_BYTES). multipart/form-data:
-     * - `mode`: `polish` (clean the source photo into the main image) or `showcase` (stage it in a new shot)
+     * - `mode`: `polish` (clean the source photo into the main image), `quick` (a basic clean-up without AI, in a
+     *   fraction of a second) or `showcase` (stage it in a new shot)
      * - the source photo: an uploaded `image` file or a remote `imageUrl` (e.g. a photo scraped from Amazon)
-     * - `style` (showcase only): one of MetaAiService::IMAGE_STYLES
+     * - `style` (showcase only): one of MetaAiService::IMAGE_STYLES; `auto` when omitted
      * - optional context: `title`, `brand`, `category`, `subcategory`, `description`, `features[]`, `specs[]`
      *   ("Name: value"), `instructions`, `aspectRatio`. The product details make the shot precise; any text
      *   drawn on the image is in French.
@@ -64,10 +67,10 @@ final class MetaAiController extends AbstractController
         $input = $request->request;
 
         $mode = (string) $input->get('mode', '');
-        if (!in_array($mode, MetaAiService::IMAGE_MODES, true)) {
+        if (self::MODE_QUICK !== $mode && !in_array($mode, MetaAiService::IMAGE_MODES, true)) {
             return new JsonResponse(['error' => 'Unsupported mode'], Response::HTTP_BAD_REQUEST);
         }
-        $style = (string) $input->get('style', '');
+        $style = (string) $input->get('style', '') ?: MetaAiService::IMAGE_STYLE_AUTO;
         if (MetaAiService::IMAGE_MODE_SHOWCASE === $mode && !array_key_exists($style, MetaAiService::IMAGE_STYLES)) {
             return new JsonResponse(['error' => 'Unsupported style'], Response::HTTP_BAD_REQUEST);
         }
@@ -99,9 +102,21 @@ final class MetaAiController extends AbstractController
             return new JsonResponse(['error' => 'No image provided'], Response::HTTP_BAD_REQUEST);
         }
 
+        if (self::MODE_QUICK === $mode) {
+            try {
+                $output = $converter->quickPolish($source->asBinary(), $source->getFormat());
+            } catch (InvalidArgumentException $e) {
+                return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+            }
+
+            return new JsonResponse(['image' => ['mimeType' => $output['mimeType'], 'data' => base64_encode($output['data'])], 'text' => null]);
+        }
+
         // AVIF is not a safe model input: send it as PNG.
         try {
-            $modelInput = $converter->toModelInput($source->asBinary(), $source->getFormat());
+            $modelInput = MetaAiService::IMAGE_MODE_POLISH === $mode
+                ? $converter->toLightInput($source->asBinary(), $source->getFormat())
+                : $converter->toModelInput($source->asBinary(), $source->getFormat());
         } catch (InvalidArgumentException $e) {
             return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
         }

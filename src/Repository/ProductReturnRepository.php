@@ -19,14 +19,16 @@ class ProductReturnRepository extends ServiceEntityRepository
     }
 
     /**
-     * Initiated returns that no driver has been assigned to collect yet.
+     * Initiated returns that no driver is assigned to collect: never assigned, or the last pickup
+     * was refused. Returns with a refused pickup come first.
      *
      * @return ProductReturn[]
      */
     public function findAwaitingCollection(int $limit, int $offset): array
     {
         return $this->awaitingCollectionQueryBuilder()
-            ->orderBy('pr.createdAt', 'ASC')
+            ->orderBy('pr.isDeniedCollection', 'DESC')
+            ->addOrderBy('pr.createdAt', 'ASC')
             ->setMaxResults($limit)
             ->setFirstResult($offset)
             ->getQuery()
@@ -44,7 +46,8 @@ class ProductReturnRepository extends ServiceEntityRepository
     private function awaitingCollectionQueryBuilder(): \Doctrine\ORM\QueryBuilder
     {
         return $this->createQueryBuilder('pr')
-            ->leftJoin('pr.assignDeliveries', 'ad', 'WITH', 'ad.type = :collectionType')
+            // A refused pickup doesn't count: the return needs a new one.
+            ->leftJoin('pr.assignDeliveries', 'ad', 'WITH', 'ad.type = :collectionType AND (ad.isReturnDenied IS NULL OR ad.isReturnDenied = false)')
             ->andWhere('pr.status = :status')
             ->andWhere('ad.id IS NULL')
             ->setParameter('status', ProductReturnStatusEnum::INITIATED->value)

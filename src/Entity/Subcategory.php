@@ -73,9 +73,10 @@ class Subcategory
     #[ORM\OneToMany(targetEntity: Product::class, mappedBy: 'subcategory')]
     private Collection $products;
 
+    // No longer set from the manager (the Flot pricing method prices products); new subcategories store 0.
     #[ORM\Column]
     #[Groups(['category:read:admin', 'subcategory:write'])]
-    private ?int $markup = null;
+    private ?int $markup = 0;
 
     /**
      * Default keywords (tags) of the subcategory: a new product in it starts with them, the admin then removes or

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Entity\Product;
+use App\Exception\ElasticsearchException;
 use App\Exception\ProductEditException;
 use App\Repository\CategoryRepository;
 use App\Repository\SubcategoryRepository;
@@ -51,7 +52,31 @@ class ProductService
         private PhotoService $photoService,
         private ValidatorInterface $validator,
         private LoggerInterface $logger,
+        private ElasticsearchService $elasticsearch,
+        private ProductSearchDocumentBuilder $documentBuilder,
     ) {
+    }
+
+    /**
+     * Indexes the product in Elasticsearch right away, instead of waiting for the queued message
+     * (ProductSearchIndexListener) that would otherwise only run once a messenger worker consumes it. A failure here
+     * (Elasticsearch down) is logged, not thrown: the queued message is still sent on the same flush and will retry.
+     */
+    public function indexInSearch(Product $product): void
+    {
+        $uid = $product->getUid();
+        if (!$this->elasticsearch->isEnabled() || null === $uid || '' === $uid) {
+            return;
+        }
+
+        try {
+            $this->elasticsearch->indexDocument($uid, $this->documentBuilder->build($product));
+        } catch (ElasticsearchException $e) {
+            $this->logger->warning('Immediate Elasticsearch indexing failed for product {uid}: {message}', [
+                'uid' => $uid,
+                'message' => $e->getMessage(),
+            ]);
+        }
     }
 
     public function createProduct($product): Product
@@ -62,6 +87,7 @@ class ProductService
 
         $this->entityManagerInterface->persist($product);
         $this->entityManagerInterface->flush();
+        $this->indexInSearch($product);
 
         return $product;
     }
@@ -97,9 +123,10 @@ class ProductService
      * Payload: {uid, price, variants, isAvailable} (a positional [uid, price, variants, isAvailable] list is
      * accepted too). Only the fields that are sent (present and non-null) are updated, nothing else is touched:
      *  - price:       stored as usdPrice.
-     *  - variants:    merged into the stored variants by title/name: each key sent on a variant is updated,
-     *                 the others are kept. "image" is never overwritten (it holds the admin's bucket image),
-     *                 and variants that are not stored yet are ignored.
+     *  - variants:    merged into the stored variants by title/name: a variant's "price" is what the supplier
+     *                 charges, so it is stored as its source cost and the selling price is left alone. Other keys
+     *                 sent are updated, the rest are kept. "image" (the admin's bucket image) and "id" are never
+     *                 overwritten, and variants that are not stored yet are ignored.
      *  - isAvailable: the product availability.
      *
      * @param array<int|string, mixed> $payload
@@ -140,7 +167,7 @@ class ProductService
             if (!is_array($variants)) {
                 throw new InvalidArgumentException('Invalid "variants".');
             }
-            $product->setVariants($this->mergeScrappedVariants($product->getVariants(), $variants));
+            $this->mergeScrappedVariants($product, $variants);
         }
 
         $isAvailable = $payload['isAvailable'] ?? null;
@@ -158,41 +185,129 @@ class ProductService
     }
 
     /**
-     * @param array<int, mixed>|null   $current
-     * @param array<int|string, mixed> $scrapped
+     * Sets the selling price and/or source cost of stored variants (the manager's price modal). Variants are
+     * matched by id, else by title/name; everything else on them, and variants not listed, stay as they are.
      *
-     * @return array<int, mixed>|null
+     * @param array<array-key, mixed> $updates [{id, title, price, sourcePrice?, sourceId?}, ...]
+     *
+     * @throws InvalidArgumentException when an update is malformed; nothing is changed in that case
      */
-    private function mergeScrappedVariants(?array $current, array $scrapped): ?array
+    public function updateVariantPrices(Product $product, array $updates): void
     {
+        foreach ($updates as $update) {
+            if (!is_array($update) || !is_numeric($update['price'] ?? null) || (float) $update['price'] < 0
+                || (isset($update['sourcePrice']) && (!is_numeric($update['sourcePrice']) || (float) $update['sourcePrice'] <= 0))) {
+                throw new InvalidArgumentException('Invalid "variants".');
+            }
+        }
+
+        $variants = $product->getVariants() ?? [];
+        $sourcePrices = $product->getVariantSourcePrices() ?? [];
+        $sourceIds = $product->getVariantSourceIds() ?? [];
+        foreach ($updates as $update) {
+            $key = $this->findVariantKey($variants, $update);
+            if (null === $key) {
+                continue;
+            }
+            // Older variants have no id: they keep the one the manager gave them, so their source cost can be found.
+            $id = (string) ($variants[$key]['id'] ?? $update['id'] ?? '');
+            $variants[$key]['price'] = (float) $update['price'];
+            if ('' !== $id) {
+                $variants[$key]['id'] = $id;
+                if (isset($update['sourcePrice'])) {
+                    $sourcePrices[$id] = (float) $update['sourcePrice'];
+                }
+                if (is_string($update['sourceId'] ?? null)) {
+                    $sourceIds[$id] = $update['sourceId'];
+                }
+            }
+        }
+        $product->setVariants($variants);
+        $product->setVariantSourcePrices($sourcePrices);
+        $product->setVariantSourceIds($sourceIds);
+    }
+
+    /**
+     * @param array<int, mixed>       $variants
+     * @param array<array-key, mixed> $update
+     */
+    private function findVariantKey(array $variants, array $update): ?int
+    {
+        $id = (string) ($update['id'] ?? '');
+        foreach ($variants as $key => $variant) {
+            if ('' !== $id && is_array($variant) && (string) ($variant['id'] ?? '') === $id) {
+                return $key;
+            }
+        }
+
+        $title = mb_strtolower(trim((string) ($update['title'] ?? '')));
+        foreach ($variants as $key => $variant) {
+            if ('' !== $title && is_array($variant) && !isset($variant['id'])
+                && mb_strtolower((string) Product::getVariantLabel($variant)) === $title) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<int|string, mixed> $scrapped
+     */
+    private function mergeScrappedVariants(Product $product, array $scrapped): void
+    {
+        $current = $product->getVariants();
         if (null === $current) {
-            return null;
+            return;
         }
 
         $updates = [];
+        $updatesBySourceId = [];
         foreach ($scrapped as $variant) {
+            if (is_array($variant) && is_string($variant['asin'] ?? null) && '' !== $variant['asin']) {
+                $updatesBySourceId[$variant['asin']] = $variant;
+            }
             $label = is_array($variant) ? Product::getVariantLabel($variant) : null;
             if (null !== $label) {
                 $updates[mb_strtolower($label)] = $variant;
             }
         }
 
-        foreach ($current as &$variant) {
-            $label = is_array($variant) ? Product::getVariantLabel($variant) : null;
-            $update = null !== $label ? ($updates[mb_strtolower($label)] ?? null) : null;
+        $sourcePrices = $product->getVariantSourcePrices() ?? [];
+        $sourceIds = $product->getVariantSourceIds() ?? [];
+        foreach ($current as $index => &$variant) {
+            if (!is_array($variant)) {
+                continue;
+            }
+            $label = Product::getVariantLabel($variant);
+            // Same fallback id as the manager gives to variants saved without one.
+            $id = (string) ($variant['id'] ?? sprintf('variant-%s-%d', $product->getId(), $index));
+            // The source's id first; the title only when we have none or the source no longer lists it.
+            $update = $updatesBySourceId[$sourceIds[$id] ?? ''] ?? (null !== $label ? ($updates[mb_strtolower($label)] ?? null) : null);
             if (null === $update) {
                 continue;
             }
             foreach ($update as $key => $value) {
                 // title/name are the match key, keep the stored spelling.
-                if (null !== $value && !in_array($key, ['image', 'title', 'name'], true)) {
+                if (null !== $value && !in_array($key, ['id', 'image', 'title', 'name', 'price', 'sourcePrice', 'asin'], true)) {
                     $variant[$key] = $value;
                 }
+            }
+            $cost = $update['price'] ?? null;
+            if (is_numeric($cost) && (float) $cost > 0) {
+                $variant['id'] = $id;
+                $sourcePrices[$id] = (float) $cost;
+            }
+            if (is_string($update['asin'] ?? null) && '' !== $update['asin']) {
+                $variant['id'] = $id;
+                $sourceIds[$id] = $update['asin'];
             }
         }
         unset($variant);
 
-        return $current;
+        $product->setVariants($current);
+        $product->setVariantSourcePrices($sourcePrices);
+        $product->setVariantSourceIds($sourceIds);
     }
 
     /**
@@ -220,6 +335,13 @@ class ProductService
         if (array_key_exists('variants', $data)) {
             $candidatesForDeletion = $this->syncVariants($product, $data['variants']);
         }
+        // Left as they are when the client doesn't send them.
+        if (array_key_exists('variantSourcePrices', $data)) {
+            $product->setVariantSourcePrices((array) $data['variantSourcePrices']);
+        }
+        if (array_key_exists('variantSourceIds', $data)) {
+            $product->setVariantSourceIds((array) $data['variantSourceIds']);
+        }
         if (array_key_exists('images', $data)) {
             $candidatesForDeletion = array_merge($candidatesForDeletion, $this->syncPhotos($product, $data['images']));
         }
@@ -230,6 +352,7 @@ class ProductService
         $this->entityManagerInterface->flush();
 
         $this->deleteUnusedBucketFiles($product, $candidatesForDeletion);
+        $this->indexInSearch($product);
 
         return $product;
     }
@@ -273,6 +396,12 @@ class ProductService
         }
         if (array_key_exists('scrappingUrl', $data)) {
             $product->setScrappingUrl($data['scrappingUrl'] ?: null);
+        }
+        if (array_key_exists('currentSupplierLink', $data)) {
+            $product->setCurrentSupplierLink(is_string($data['currentSupplierLink']) ? $data['currentSupplierLink'] : null);
+        }
+        if (array_key_exists('sellerAsin', $data)) {
+            $product->setSellerAsin(is_string($data['sellerAsin']) ? $data['sellerAsin'] : null);
         }
         if (array_key_exists('description', $data)) {
             $product->setDescription($data['description']);

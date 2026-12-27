@@ -43,8 +43,9 @@ final class ProductReturnService
   }
 
   /**
-   * Assigns a driver to collect each initiated return that has no collection assignment yet.
-   * Returns that are unknown, not initiated or already assigned are skipped.
+   * Assigns a driver to collect each initiated return that has no collection assignment yet,
+   * or whose pickups were all refused. Returns that are unknown, not initiated or already
+   * assigned are skipped.
    *
    * @param array<int, array{uid?: string}> $returns
    */
@@ -58,6 +59,7 @@ final class ProductReturnService
       }
       $alreadyAssigned = $return->getAssignDeliveries()->exists(
         fn (int $key, AssignDelivery $assignment): bool => $assignment->getType() === AssignDelivery::TYPE_RETURN_COLLECTION
+          && true !== $assignment->isReturnDenied()
       );
       if ($alreadyAssigned) {
         continue;
@@ -80,7 +82,66 @@ final class ProductReturnService
     return $processed;
   }
 
-  public function initiateReturn(array $requestData): ProductReturn
+  /** Days after delivery during which a return can be opened, on the storefront or by an admin. */
+  public const RETURN_WINDOW_DAYS = 5;
+
+  /**
+   * Whether an admin can open a return on this order, and what is left to return.
+   * The same rules as initiateReturn(): a delivered order, within RETURN_WINDOW_DAYS of delivery,
+   * with at least one unit not already claimed by another return.
+   *
+   * @return array{eligible: bool, reason: ?string, email: string, deliveredAt: ?\DateTimeInterface, returnWindowEndsAt: ?\DateTimeInterface, acceptStoreCredit: bool, items: list<array{id: int, title: string, image: string, variant: string, quantity: int, returnedQuantity: int, availableQuantity: int}>}
+   */
+  public function getReturnEligibility(Order $order): array
+  {
+    $deliveredAt = $order->getDeliveredAt();
+    $windowEndsAt = $deliveredAt ? (clone $deliveredAt)->modify(sprintf('+%d days', self::RETURN_WINDOW_DAYS)) : null;
+
+    $items = [];
+    foreach ($order->getProducts() as $orderItem) {
+      $variant = $orderItem->getVariant();
+      $variantImage = (is_array($variant) && !empty($variant['image']) && is_string($variant['image'])) ? $variant['image'] : null;
+      $quantity = (int) ($orderItem->getQuantity() ?? 0);
+      $returned = $this->returnedQuantityForItem($orderItem);
+      $items[] = [
+        'id' => (int) $orderItem->getId(),
+        'title' => $orderItem->getProduct()?->getTitle() ?? '',
+        'image' => $variantImage ?? $orderItem->getProduct()?->getCoverImage() ?? '',
+        'variant' => $orderItem->getVariantAndSizeLabel() ?? '',
+        'quantity' => $quantity,
+        'returnedQuantity' => $returned,
+        'availableQuantity' => max(0, $quantity - $returned),
+      ];
+    }
+
+    $reason = null;
+    if ($order->getStatus() !== OrderStatusEnum::DELIVERED->value) {
+      $reason = 'only_delivered_orders_allowed';
+    } elseif (!$deliveredAt) {
+      $reason = 'order_not_delivered';
+    } elseif (new \DateTime() > $windowEndsAt) {
+      $reason = 'return_window_expired';
+    } elseif ([] === array_filter($items, static fn (array $item): bool => $item['availableQuantity'] > 0)) {
+      $reason = 'nothing_left_to_return';
+    }
+
+    return [
+      'eligible' => null === $reason,
+      'reason' => $reason,
+      'email' => (string) $order->getEmail(),
+      'deliveredAt' => $deliveredAt,
+      'returnWindowEndsAt' => $windowEndsAt,
+      // Store credit goes to an account, so guest orders can only be refunded.
+      'acceptStoreCredit' => null !== $order->getCustomer(),
+      'items' => $items,
+    ];
+  }
+
+  /**
+   * Opens a return. $createdBy is the admin who opened it for the customer (null on the storefront);
+   * every rule is the same either way.
+   */
+  public function initiateReturn(array $requestData, ?User $createdBy = null): ProductReturn
   {
     $order = $this->orderRepository->findOneBy(['uid' => $requestData['orderNumber'] ?? null]);
 
@@ -96,8 +157,7 @@ final class ProductReturnService
     if (!$deliveredAt) {
       throw new \InvalidArgumentException('order_not_delivered');
     }
-    // 5 days delivery return window
-    $returnWindow = (clone $deliveredAt)->modify('+5 days');
+    $returnWindow = (clone $deliveredAt)->modify(sprintf('+%d days', self::RETURN_WINDOW_DAYS));
     if (new \DateTime() > $returnWindow) {
       throw new \InvalidArgumentException('return_window_expired');
     }
@@ -130,6 +190,7 @@ final class ProductReturnService
     $return->setAdditionalDetails($requestData['message'] ?? null);
     $return->setUid($this->uniqUidGenerator->generateUniqueUid(ProductReturn::class));
     $return->setStatus(ProductReturnStatusEnum::INITIATED->value);
+    $return->setCreatedBy($createdBy);
 
     // Requested quantity per order item within THIS request (guards duplicates).
     $requestedPerItem = [];
@@ -329,6 +390,10 @@ final class ProductReturnService
    */
   public function completeReturn(ProductReturn $return, User $completedBy): ProductReturn
   {
+    if ($return->getStatus() === ProductReturnStatusEnum::INITIATED->value) {
+      return $this->closeRefusedReturn($return, $completedBy);
+    }
+
     $productReturnWorkflow = $this->workflowRegistry->get($return, 'product_return');
     if (!$productReturnWorkflow->can($return, 'complete_return')) {
       throw new \LogicException('cannot_complete_return');
@@ -397,6 +462,115 @@ final class ProductReturnService
           $this->inventoryService->updateInventoryForReturnItem($item);
         }
       }
+      $this->entityManagerInterface->persist($return);
+    });
+
+    return $return;
+  }
+
+  /**
+   * The customer brought the parcel to the facility instead of handing it to a driver. Every
+   * returned item must be accounted for: an item whose order line has a serial number needs that
+   * exact number (case and surrounding spaces ignored), any other item needs `received: true`.
+   * Only when every item checks out is the return marked collected; it then follows the usual
+   * inspection and refund flow.
+   *
+   * @param mixed $items list of {id: int, serialNumber?: string, received?: bool}
+   *
+   * A driver pickup still open for the return (scheduled or started, not refused) is cancelled:
+   * the parcel is already here, so it is removed from the driver's run. Refused pickups are kept,
+   * since they are the driver's report.
+   *
+   * @throws \InvalidArgumentException return_items_check_required, serial_number_mismatch, item_not_received
+   * @throws \LogicException           return_cannot_be_marked_collected
+   */
+  public function collectAtFacility(ProductReturn $return, mixed $items, User $collectedBy): ProductReturn
+  {
+    $productReturnWorkflow = $this->workflowRegistry->get($return, 'product_return');
+    if (!$productReturnWorkflow->can($return, 'collect_return')) {
+      throw new \LogicException('return_cannot_be_marked_collected');
+    }
+
+    $byId = [];
+    foreach (is_array($items) ? $items : [] as $item) {
+      $id = is_array($item) ? ($item['id'] ?? null) : null;
+      if (!is_int($id) || isset($byId[$id])) {
+        throw new \InvalidArgumentException('return_items_check_required');
+      }
+      $byId[$id] = $item;
+    }
+    $returnItems = $return->getReturnItems();
+    if (0 === count($returnItems) || count($byId) !== count($returnItems)) {
+      throw new \InvalidArgumentException('return_items_check_required');
+    }
+
+    foreach ($returnItems as $returnItem) {
+      $given = $byId[(int) $returnItem->getId()] ?? null;
+      if (null === $given) {
+        throw new \InvalidArgumentException('return_items_check_required');
+      }
+      $expected = trim((string) $returnItem->getOrderItem()?->getProductSerialNumber());
+      if ('' !== $expected) {
+        $serial = is_string($given['serialNumber'] ?? null) ? trim($given['serialNumber']) : '';
+        if (0 !== strcasecmp($serial, $expected)) {
+          throw new \InvalidArgumentException('serial_number_mismatch');
+        }
+      } elseif (true !== ($given['received'] ?? null)) {
+        throw new \InvalidArgumentException('item_not_received');
+      }
+    }
+
+    $this->entityManagerInterface->wrapInTransaction(function () use ($return, $productReturnWorkflow, $collectedBy): void {
+      $this->entityManagerInterface->refresh($return, LockMode::PESSIMISTIC_WRITE);
+      if (!$productReturnWorkflow->can($return, 'collect_return')) {
+        throw new \LogicException('return_cannot_be_marked_collected');
+      }
+      $productReturnWorkflow->apply($return, 'collect_return');
+      $return->markCollectedAtFacility($collectedBy, new \DateTime());
+      foreach ($return->getAssignDeliveries()->toArray() as $assignment) {
+        if (AssignDelivery::TYPE_RETURN_COLLECTION === $assignment->getType()
+          && true !== $assignment->isCompleted()
+          && true !== $assignment->isReturnDenied()) {
+          $return->removeAssignDelivery($assignment);
+          $this->entityManagerInterface->remove($assignment);
+        }
+      }
+      $this->entityManagerInterface->persist($return);
+    });
+
+    return $return;
+  }
+
+  /**
+   * Closes a return a driver couldn't collect (pickup refused) once the customer had
+   * ProductReturn::REFUSED_PICKUP_CLOSE_DELAY_DAYS to bring the parcel to the facility and didn't.
+   * Nothing came back, so no refund, no store credit and no inventory change.
+   */
+  private function closeRefusedReturn(ProductReturn $return, User $completedBy): ProductReturn
+  {
+    $availableAt = $return->getRefusedCloseAvailableAt();
+    if (null === $availableAt) {
+      throw new \LogicException('cannot_complete_return');
+    }
+    if ($availableAt > new \DateTimeImmutable()) {
+      throw new \LogicException('refusal_waiting_period_not_over');
+    }
+    if ($return->hasPendingPickup()) {
+      throw new \LogicException('return_pickup_pending');
+    }
+
+    $productReturnWorkflow = $this->workflowRegistry->get($return, 'product_return');
+    $this->entityManagerInterface->wrapInTransaction(function () use ($return, $productReturnWorkflow, $completedBy): void {
+      // Same lock and re-check as completeReturn(), against a concurrent close.
+      $this->entityManagerInterface->refresh($return, LockMode::PESSIMISTIC_WRITE);
+      if (!$productReturnWorkflow->can($return, 'close_refused_return')) {
+        throw new \LogicException('cannot_complete_return');
+      }
+
+      $productReturnWorkflow->apply($return, 'close_refused_return');
+      $return->setTotalToBeRefunded(0);
+      $return->setCompletedAt(new \DateTime());
+      $return->setCompletedBy($completedBy);
       $this->entityManagerInterface->persist($return);
     });
 

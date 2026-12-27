@@ -12,10 +12,9 @@ use Doctrine\ORM\Mapping as ORM;
 
 /**
  * Audit record of a support-assisted recovery: a customer who lost access to all their
- * trusted devices proved their identity to support, who scheduled one of their pending
- * devices to become trusted after the waiting period. Which checks passed, who ran them and
- * when are kept here; the customer's other devices and email were alerted and can block
- * the device (which cancels the recovery) until scheduledFor.
+ * trusted devices proved their identity to support, who made one of their pending devices
+ * trusted. Which checks passed, who ran them and when are kept here. Recoveries are now
+ * trusted at once (scheduledFor is when it was done); older ones waited until scheduledFor.
  */
 #[ORM\Entity(repositoryClass: DeviceRecoveryRepository::class)]
 #[ORM\UniqueConstraint(name: 'UNIQ_DEVICE_RECOVERY_UID', fields: ['uid'])]

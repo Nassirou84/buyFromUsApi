@@ -394,7 +394,8 @@ final class OrderController extends AbstractController
 
         return new JsonResponse([
             'orders' => $normalizer->normalize($orders, 'json', ['groups' => ['order:read']]),
-            'returns' => $normalizer->normalize($returns, 'json', ['groups' => ['product_return:read']]),
+            // product_return:fleet adds a refused earlier pickup and the drivers' reports, so it can be highlighted.
+            'returns' => $normalizer->normalize($returns, 'json', ['groups' => ['product_return:read', 'product_return:fleet']]),
             'page' => $page,
             'total' => $totalOrders,
             'totalReturns' => $totalReturns,

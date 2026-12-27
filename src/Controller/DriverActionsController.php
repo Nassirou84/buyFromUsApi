@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Entity\AssignDelivery;
 use App\Entity\User;
 use App\Repository\AssignDeliveryRepository;
 use App\Service\DriverItinaryService;
 use App\Service\GoogleRoutesApiService;
 use App\Service\OrderService;
-use DateTime;
-use Doctrine\ORM\EntityManagerInterface;
+use InvalidArgumentException;
+use LogicException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -20,6 +21,7 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
 use function in_array;
 use function is_array;
+use function is_int;
 
 use const DATE_ATOM;
 
@@ -62,41 +64,60 @@ final class DriverActionsController extends AbstractController
         Request $request,
         AssignDeliveryRepository $assignDeliveryRepository,
         GoogleRoutesApiService $googleRoutesApiService,
-        EntityManagerInterface $entityManager,
+        DriverItinaryService $driverItinaryService,
     ): JsonResponse {
         $user = $this->requireDriver();
+        $assignDeliveries = $this->findDriverDeliveries($user, [$id], $assignDeliveryRepository);
 
-        $assignDelivery = $assignDeliveryRepository->find($id);
-        if (null === $assignDelivery || $assignDelivery->getDriver() !== $user) {
-            throw new NotFoundHttpException();
-        }
-
-        $data = json_decode($request->getContent(), true);
-        $lat = $data['lat'] ?? null;
-        $lng = $data['lng'] ?? null;
-
-        if (null === $lat || null === $lng) {
+        $position = $this->readPosition($request);
+        if (null === $position) {
             return $this->json(['error' => 'lat and lng are required'], 400);
         }
 
-        $stops = $googleRoutesApiService->mapAssignDeliveriesToStops([$assignDelivery]);
-        $itinary = $googleRoutesApiService->orderStopsByDistance((float) $lat, (float) $lng, $stops);
-
-        $assignDelivery->setIsStarted(true);
-        $assignDelivery->setStartedAt(new DateTime());
-
-        $stop = $itinary['stops'][0] ?? null;
-        if (null !== $stop) {
-            $assignDelivery->setEstimatedArrivalTime((new DateTime())->modify('+' . $stop['cumulativeDurationSeconds'] . ' seconds'));
+        // One delivery at a time: the driver completes the current one before starting the next.
+        if ($assignDeliveryRepository->hasDeliveryInProgressForDriver($user, array_map(static fn (AssignDelivery $assignDelivery): int => (int) $assignDelivery->getId(), $assignDeliveries))) {
+            return $this->json(['error' => 'delivery_in_progress'], 409);
         }
 
-        $entityManager->flush();
+        $this->startAndEstimate($assignDeliveries, $position, $googleRoutesApiService, $driverItinaryService);
+
+        return $this->json($this->serializeStarted($assignDeliveries[0]));
+    }
+
+    /**
+     * Starts several deliveries at once, e.g. every parcel going to the same address:
+     * body { ids: int[], lat, lng }.
+     */
+    #[Route('/start-delivery', name: 'app_driver_actions_start_deliveries', methods: ['POST'])]
+    public function startDeliveries(
+        Request $request,
+        AssignDeliveryRepository $assignDeliveryRepository,
+        GoogleRoutesApiService $googleRoutesApiService,
+        DriverItinaryService $driverItinaryService,
+    ): JsonResponse {
+        $user = $this->requireDriver();
+
+        $data = json_decode($request->getContent(), true);
+        $ids = is_array($data) ? ($data['ids'] ?? null) : null;
+        if (!is_array($ids) || [] === $ids || [] !== array_filter($ids, static fn (mixed $id): bool => !is_int($id))) {
+            return $this->json(['error' => 'ids must be a non-empty list of delivery ids'], 400);
+        }
+
+        $position = $this->readPosition($request);
+        if (null === $position) {
+            return $this->json(['error' => 'lat and lng are required'], 400);
+        }
+
+        $assignDeliveries = $this->findDriverDeliveries($user, array_values(array_unique($ids)), $assignDeliveryRepository);
+        // One delivery at a time: the driver completes the current one before starting the next.
+        if ($assignDeliveryRepository->hasDeliveryInProgressForDriver($user, array_map(static fn (AssignDelivery $assignDelivery): int => (int) $assignDelivery->getId(), $assignDeliveries))) {
+            return $this->json(['error' => 'delivery_in_progress'], 409);
+        }
+
+        $this->startAndEstimate($assignDeliveries, $position, $googleRoutesApiService, $driverItinaryService);
 
         return $this->json([
-            'id' => $assignDelivery->getId(),
-            'isStarted' => $assignDelivery->isStarted(),
-            'startedAt' => $assignDelivery->getStartedAt()?->format(DATE_ATOM),
-            'estimatedArrivalTime' => $assignDelivery->getEstimatedArrivalTime()?->format(DATE_ATOM),
+            'deliveries' => array_map($this->serializeStarted(...), $assignDeliveries),
         ]);
     }
 
@@ -115,7 +136,16 @@ final class DriverActionsController extends AbstractController
         }
 
         $data = json_decode($request->getContent(), true);
-        $assignDelivery = $orderService->completeDelivery($assignDelivery, is_array($data) ? $data : []);
+
+        try {
+            $assignDelivery = $orderService->completeDelivery($assignDelivery, is_array($data) ? $data : []);
+        } catch (InvalidArgumentException $e) {
+            // What the driver entered is wrong (PIN, order number, name, collector, item checks, refusal reason): they can fix it and retry.
+            return $this->json(['error' => $e->getMessage()], 400);
+        } catch (LogicException $e) {
+            // The delivery or its order is not in a state that can be completed.
+            return $this->json(['error' => $e->getMessage()], 409);
+        }
 
         return $this->json([
             'id' => $assignDelivery->getId(),
@@ -124,7 +154,76 @@ final class DriverActionsController extends AbstractController
             'signedName' => $assignDelivery->getSignedName(),
             'collectedBy' => $assignDelivery->getCollectedBy(),
             'orderStatus' => $assignDelivery->getAssignOrder()?->getStatus(),
+            'returnStatus' => $assignDelivery->getProductReturn()?->getStatus(),
+            'isReturnDenied' => (bool) $assignDelivery->isReturnDenied(),
+            'isDeniedCollection' => (bool) $assignDelivery->getProductReturn()?->isDeniedCollection(),
         ]);
+    }
+
+    /**
+     * @param list<int> $ids
+     *
+     * @return list<AssignDelivery> in the order of $ids
+     *
+     * @throws NotFoundHttpException when any id is missing or belongs to another driver
+     */
+    private function findDriverDeliveries(User $driver, array $ids, AssignDeliveryRepository $assignDeliveryRepository): array
+    {
+        $assignDeliveries = [];
+        foreach ($ids as $id) {
+            $assignDelivery = $assignDeliveryRepository->find($id);
+            if (null === $assignDelivery || $assignDelivery->getDriver() !== $driver) {
+                throw new NotFoundHttpException();
+            }
+            $assignDeliveries[] = $assignDelivery;
+        }
+
+        return $assignDeliveries;
+    }
+
+    /**
+     * @return array{lat: float, lng: float}|null
+     */
+    private function readPosition(Request $request): ?array
+    {
+        $data = json_decode($request->getContent(), true);
+        $lat = is_array($data) ? ($data['lat'] ?? null) : null;
+        $lng = is_array($data) ? ($data['lng'] ?? null) : null;
+
+        if (null === $lat || null === $lng) {
+            return null;
+        }
+
+        return ['lat' => (float) $lat, 'lng' => (float) $lng];
+    }
+
+    /**
+     * @param list<AssignDelivery>          $assignDeliveries
+     * @param array{lat: float, lng: float} $position
+     */
+    private function startAndEstimate(
+        array $assignDeliveries,
+        array $position,
+        GoogleRoutesApiService $googleRoutesApiService,
+        DriverItinaryService $driverItinaryService,
+    ): void {
+        $stops = $googleRoutesApiService->mapAssignDeliveriesToStops($assignDeliveries);
+        $itinary = $googleRoutesApiService->orderStopsByDistance($position['lat'], $position['lng'], $stops);
+
+        $driverItinaryService->startDeliveries($assignDeliveries, $itinary);
+    }
+
+    /**
+     * @return array{id: ?int, isStarted: ?bool, startedAt: ?string, estimatedArrivalTime: ?string}
+     */
+    private function serializeStarted(AssignDelivery $assignDelivery): array
+    {
+        return [
+            'id' => $assignDelivery->getId(),
+            'isStarted' => $assignDelivery->isStarted(),
+            'startedAt' => $assignDelivery->getStartedAt()?->format(DATE_ATOM),
+            'estimatedArrivalTime' => $assignDelivery->getEstimatedArrivalTime()?->format(DATE_ATOM),
+        ];
     }
 
     private function requireDriver(): User

@@ -20,10 +20,11 @@ use Symfony\Component\Messenger\MessageBusInterface;
  * Delayed trust for devices that could not be approved by another trusted device:
  *  - accounts that have no trusted device yet confirm a device with an emailed code;
  *  - customers who lost every trusted device are recovered by support.
- * In both cases an email inbox (or a convincing caller) could be an attacker, so the device
- * only becomes TRUSTED after a waiting period (DEVICE_TRUST_WAIT_HOURS, 48 by default).
- * Meanwhile the customer is alerted in-app, by push and by email, and any trusted device
- * can block it (or allow it sooner).
+ * An email inbox could be an attacker, so a device confirmed by email only becomes TRUSTED
+ * after a waiting period (DEVICE_TRUST_WAIT_HOURS, 48 by default). Meanwhile the customer is
+ * alerted in-app, by push and by email, and any trusted device can block it (or allow it sooner).
+ * A support recovery is trusted at once (trustNow()): the admin has already verified the
+ * customer's identity. The customer still gets the "This wasn't me" email.
  *
  * Promotion is lazy: promoteIfDue() runs whenever the device is looked up, so no cron is
  * needed.
@@ -126,10 +127,23 @@ class DeviceTrustScheduler
      */
     public function promoteIfDue(TrustedDevice $device): bool
     {
-        if (!$device->isTrustDue()) {
+        // A support recovery scheduled before recoveries became instant is trusted right away too.
+        $supportRecovery = $device->hasTrustScheduled() && self::REASON_SUPPORT === $device->getTrustScheduledReason();
+        if (!$device->isTrustDue() && !$supportRecovery) {
             return false;
         }
 
+        $this->trustNow($device);
+
+        return true;
+    }
+
+    /**
+     * Makes the device trusted now (support recovery): closes its recoveries as completed,
+     * notifies the customer in-app and by push, and emails the "This wasn't me" block link.
+     */
+    public function trustNow(TrustedDevice $device): void
+    {
         $device->markTrusted();
         foreach ($this->deviceRecoveryRepository->findScheduledForDevice($device) as $recovery) {
             $recovery->close(DeviceRecoveryStatusEnum::COMPLETED);
@@ -152,8 +166,6 @@ class DeviceTrustScheduler
 
         $this->entityManager->flush();
         $this->alertDeviceTrusted($device);
-
-        return true;
     }
 
     /**

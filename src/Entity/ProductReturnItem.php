@@ -27,7 +27,7 @@ class ProductReturnItem
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
-    #[Groups(['product_return:read', 'assignDelivery:driver', 'assignDelivery:read'])]
+    #[Groups(['product_return:read', 'assignDelivery:driver', 'assignDelivery:read', 'order:read:details'])]
     /** @phpstan-ignore-next-line */
     private ?int $id = null;
 
@@ -38,17 +38,17 @@ class ProductReturnItem
 
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(nullable: false)]
-    #[Groups(['product_return:read', 'assignDelivery:driver', 'assignDelivery:read'])]
+    #[Groups(['product_return:read', 'assignDelivery:driver', 'assignDelivery:read', 'order:read:details'])]
     #[Assert\NotNull]
     private ?OrderItem $orderItem = null;
 
     #[ORM\Column]
-    #[Groups(['product_return:read', 'assignDelivery:driver', 'assignDelivery:read'])]
+    #[Groups(['product_return:read', 'assignDelivery:driver', 'assignDelivery:read', 'order:read:details'])]
     #[Assert\Positive]
     private ?int $quantity = null;
 
     #[ORM\Column(length: 255)]
-    #[Groups(['product_return:read', 'assignDelivery:driver', 'assignDelivery:read'])]
+    #[Groups(['product_return:read', 'assignDelivery:driver', 'assignDelivery:read', 'order:read:details'])]
     #[Assert\NotBlank]
     private ?string $reason = null;
 
@@ -69,7 +69,7 @@ class ProductReturnItem
     private ?User $inspectedBy = null;
 
     #[ORM\Column(length: 30, nullable: true)]
-    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver'])]
+    #[Groups(['product_return:read', 'assignDelivery:read', 'assignDelivery:driver', 'order:read:details'])]
     private ?string $decision = null;
 
     #[ORM\ManyToOne]
@@ -77,7 +77,7 @@ class ProductReturnItem
     private ?User $decidedBy = null;
 
     #[ORM\Column(nullable: true)]
-    #[Groups(['product_return:read'])]
+    #[Groups(['product_return:read', 'order:read:details'])]
     private ?\DateTime $decidedAt = null;
 
     /**

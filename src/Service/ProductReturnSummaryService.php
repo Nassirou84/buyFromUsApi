@@ -23,7 +23,7 @@ use const DATE_ATOM;
  */
 final class ProductReturnSummaryService
 {
-    public const CACHE_KEY = 'admin_product_returns_summary';
+    public const CACHE_KEY = 'admin_product_returns_summary_v2';
     public const CACHE_TTL = 300;
     /** Window used for the return rate and the most common reason. */
     public const RATE_PERIOD_DAYS = 30;
@@ -36,10 +36,11 @@ final class ProductReturnSummaryService
 
     /**
      * @return array{
-     *     open: array{count: int, createdToday: int, awaitingPickup: int},
+     *     open: array{count: int, createdToday: int, awaitingPickup: int, pickupsRefused: int},
      *     inspection: array{count: int, itemsPendingDecision: int, oldestOpenedAt: ?string},
      *     refundedToday: array{amount: int, count: int, currency: string, refundsNeedingAttention: int},
      *     returnRate: array{rate: ?float, previousRate: ?float, periodDays: int, topReason: ?array{code: string, share: int}},
+     *     statusCounts: array<string, int>,
      *     generatedAt: string,
      * }
      */
@@ -85,6 +86,11 @@ final class ProductReturnSummaryService
                 'count' => $this->countReturns(['pr.status IN (:open)'], ['open' => [$initiated, $collected]]),
                 'createdToday' => $this->countReturns(['pr.createdAt >= :today'], ['today' => $today]),
                 'awaitingPickup' => $this->countAwaitingPickup(),
+                // Still initiated after a driver refused the pickup: they need a new pickup or a decision.
+                'pickupsRefused' => $this->countReturns(
+                    ['pr.status = :initiated', 'pr.isDeniedCollection = true'],
+                    ['initiated' => $initiated],
+                ),
             ],
             'inspection' => [
                 'count' => $this->countReturns(['pr.status = :collected'], ['collected' => $collected]),
@@ -119,8 +125,32 @@ final class ProductReturnSummaryService
                 'periodDays' => self::RATE_PERIOD_DAYS,
                 'topReason' => $this->topReason($periodStart),
             ],
+            // Returns per status, for the counts on the returns page's status filters.
+            'statusCounts' => $this->statusCounts(),
             'generatedAt' => $now->format(DATE_ATOM),
         ];
+    }
+
+    /**
+     * Every status of ProductReturnStatusEnum, 0 when none, plus any other status found in the table.
+     *
+     * @return array<string, int>
+     */
+    private function statusCounts(): array
+    {
+        $counts = array_fill_keys(array_map(static fn (ProductReturnStatusEnum $s): string => $s->value, ProductReturnStatusEnum::cases()), 0);
+        $rows = $this->em->createQueryBuilder()
+            ->select('pr.status AS status', 'COUNT(pr.id) AS total')
+            ->from(ProductReturn::class, 'pr')
+            ->where('pr.status IS NOT NULL')
+            ->groupBy('pr.status')
+            ->getQuery()
+            ->getArrayResult();
+        foreach ($rows as $row) {
+            $counts[(string) $row['status']] = (int) $row['total'];
+        }
+
+        return $counts;
     }
 
     /**
@@ -140,13 +170,13 @@ final class ProductReturnSummaryService
         return (int) $qb->getQuery()->getSingleScalarResult();
     }
 
-    /** Initiated returns that no driver has been assigned to collect yet. */
+    /** Initiated returns that no driver is assigned to collect yet (a refused pickup doesn't count). */
     private function countAwaitingPickup(): int
     {
         return (int) $this->em->createQueryBuilder()
             ->select('COUNT(pr.id)')
             ->from(ProductReturn::class, 'pr')
-            ->leftJoin('pr.assignDeliveries', 'ad', 'WITH', 'ad.type = :collectionType')
+            ->leftJoin('pr.assignDeliveries', 'ad', 'WITH', 'ad.type = :collectionType AND (ad.isReturnDenied IS NULL OR ad.isReturnDenied = false)')
             ->where('pr.status = :initiated')
             ->andWhere('ad.id IS NULL')
             ->setParameter('initiated', ProductReturnStatusEnum::INITIATED->value)

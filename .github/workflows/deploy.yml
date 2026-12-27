@@ -28,7 +28,11 @@ jobs:
 
             # 2. Pull latest main branch changes
             git fetch origin main
+            # The exchange rate file is tracked in git but refreshed on the server: keep the server's rate,
+            # or every deploy moves all prices back to the committed one.
+            cp public/data/currency_rate.json /tmp/flot_currency_rate.json 2>/dev/null || true
             git reset --hard origin/main
+            cp /tmp/flot_currency_rate.json public/data/currency_rate.json 2>/dev/null || true
 
             # 3. Install Symfony PHP dependencies (optimizing autoloader for prod)
             composer install --no-dev --optimize-autoloader --no-interaction
@@ -42,3 +46,6 @@ jobs:
             # 5. Clear and warmup Symfony Application Cache
             APP_ENV=prod APP_DEBUG=0 php bin/console cache:clear --env=prod
             APP_ENV=prod APP_DEBUG=0 php bin/console cache:warmup --env=prod
+
+            # 6. Listing prices are stored in the search index: refresh them (a failure does not fail the deploy)
+            APP_ENV=prod APP_DEBUG=0 php bin/console app:elasticsearch:reindex --env=prod || true

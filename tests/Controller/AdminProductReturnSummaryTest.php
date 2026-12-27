@@ -135,6 +135,13 @@ final class AdminProductReturnSummaryTest extends WebTestCase
         $assigned->addAssignDelivery($collection);
         $em->persist($collection);
 
+        // A driver refused the pickup: back to waiting for a driver, and counted as refused.
+        $refused = $this->productReturn('R-6', $this->order('O-refused', null), ProductReturnStatusEnum::INITIATED->value, 'now', []);
+        $refusedPickup = (new AssignDelivery())->setType(AssignDelivery::TYPE_RETURN_COLLECTION)->setDriver($em->find(User::class, $this->userIds['driver']))
+            ->setIsCompleted(true)->setIsReturnDenied(true)->setDeniedReason('Customer refused to hand it over.');
+        $refused->addAssignDelivery($refusedPickup)->setIsDeniedCollection(true);
+        $em->persist($refusedPickup);
+
         // Collected and being inspected: one line decided, one still to decide.
         $inspected = $this->productReturn('R-3', $orders[2], ProductReturnStatusEnum::COLLECTED->value, '-8 days', [
             ['rr.reason_wrong', ProductReturnDecisionEnum::APPROVED->value],
@@ -159,12 +166,12 @@ final class AdminProductReturnSummaryTest extends WebTestCase
         [$status, $summary] = $this->request('admin');
 
         self::assertSame(200, $status);
-        self::assertSame(['count' => 3, 'createdToday' => 2, 'awaitingPickup' => 1], $summary['open']);
+        self::assertSame(['count' => 4, 'createdToday' => 3, 'awaitingPickup' => 2, 'pickupsRefused' => 1], $summary['open']);
         self::assertSame([1, 1], [$summary['inspection']['count'], $summary['inspection']['itemsPendingDecision']]);
         self::assertSame((new DateTime('-8 days'))->format('Y-m-d'), substr((string) $summary['inspection']['oldestOpenedAt'], 0, 10));
         self::assertSame(['amount' => 5000, 'count' => 1, 'currency' => 'XOF', 'refundsNeedingAttention' => 1], $summary['refundedToday']);
         // 4 of the 8 orders delivered in the last 30 days were returned; 1 of 1 in the 30 days before.
-        self::assertEquals(['rate' => 50.0, 'previousRate' => 100.0, 'periodDays' => 30, 'topReason' => ['code' => 'rr.reason_defective', 'share' => 60]], $summary['returnRate']);
+        self::assertEquals(['rate' => 50.0, 'previousRate' => 100.0, 'periodDays' => 30, 'topReason' => ['code' => 'rr.reason_defective', 'share' => 60]], $summary['returnRate']);        self::assertSame(['initiated' => 3, 'collected' => 1, 'completed' => 2], $summary['statusCounts']);
     }
 
     public function testTheSummaryIsCachedForFiveMinutes(): void

@@ -77,7 +77,9 @@ class PromoCodeService
   {
     $isApplicable = false;
 
-    switch ($promoCodeEntity->getTerms()) {
+    // A general code: the admin chose no restriction, so terms is left unset. Treat that
+    // the same as APPLY_ALL_USERS instead of falling through to the "not applicable" default.
+    switch ($promoCodeEntity->getTerms() ?: PromoCode::APPLY_ALL_USERS) {
       case PromoCode::APPLY_ALL_USERS:
         $isApplicable = true;
         break;

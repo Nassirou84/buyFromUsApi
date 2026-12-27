@@ -8,8 +8,10 @@ use App\Entity\Product;
 use App\Repository\CategoryRepository;
 use App\Repository\ProductRepository;
 use App\Repository\SubcategoryRepository;
+use App\Service\ElasticsearchService;
 use App\Service\GcsUploaderService;
 use App\Service\PhotoService;
+use App\Service\ProductSearchDocumentBuilder;
 use App\Service\ProductService;
 use Doctrine\ORM\EntityManagerInterface;
 use InvalidArgumentException;
@@ -53,6 +55,8 @@ final class ProductServiceScrapperUpdateTest extends TestCase
             $this->createStub(PhotoService::class),
             $this->createStub(ValidatorInterface::class),
             new NullLogger(),
+            $this->createStub(ElasticsearchService::class),
+            $this->createStub(ProductSearchDocumentBuilder::class),
         );
     }
 
@@ -90,9 +94,46 @@ final class ProductServiceScrapperUpdateTest extends TestCase
         self::assertSame(100.0, $this->product->getUsdPrice());
         self::assertTrue($this->product->isAvailable());
         self::assertSame([
-            ['name' => 'Red', 'price' => 90, 'image' => 'https://storage.googleapis.com/b/red.png', 'stock' => 3],
+            // The scraped price is the supplier's: the selling price stays.
+            ['name' => 'Red', 'price' => 100, 'image' => 'https://storage.googleapis.com/b/red.png', 'stock' => 3, 'id' => 'variant--0'],
             ['name' => 'Blue', 'price' => 110],
         ], $this->product->getVariants());
+        self::assertSame(['variant--0' => 90.0], $this->product->getVariantSourcePrices());
+    }
+
+    public function testVariantPricesAndSourceCostsAreSetFromThePriceModal(): void
+    {
+        $this->service->updateVariantPrices($this->product, [
+            ['id' => 'variant-1-0', 'title' => 'red', 'price' => 150, 'sourcePrice' => 90],
+            ['id' => 'x', 'title' => 'Green', 'price' => 1],
+        ]);
+
+        self::assertSame([
+            ['name' => 'Red', 'price' => 150.0, 'image' => 'https://storage.googleapis.com/b/red.png', 'id' => 'variant-1-0'],
+            ['name' => 'Blue', 'price' => 110],
+        ], $this->product->getVariants());
+        self::assertSame(['variant-1-0' => 90.0], $this->product->getVariantSourcePrices());
+    }
+
+    public function testInvalidVariantPriceChangesNothing(): void
+    {
+        $before = $this->product->getVariants();
+        try {
+            $this->service->updateVariantPrices($this->product, [['title' => 'Red', 'price' => 'abc']]);
+            self::fail('Expected an exception.');
+        } catch (InvalidArgumentException) {
+            self::assertSame($before, $this->product->getVariants());
+        }
+    }
+
+    public function testRenamedVariantIsMatchedOnTheSourceId(): void
+    {
+        $this->product->setVariants([['id' => 'a', 'title' => 'Noir', 'price' => 100]])->setVariantSourceIds(['a' => 'B01']);
+
+        $this->service->applyScrapperUpdate(['uid' => 'ABC123', 'variants' => [['name' => 'Black', 'asin' => 'B01', 'price' => 80]]]);
+
+        self::assertSame([['id' => 'a', 'title' => 'Noir', 'price' => 100]], $this->product->getVariants());
+        self::assertSame(['a' => 80.0], $this->product->getVariantSourcePrices());
     }
 
     public function testUnknownUidReturnsNull(): void
