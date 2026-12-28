@@ -35,10 +35,10 @@ COPY . .
 # The throwaway values below only let the container compile at build time.
 RUN composer dump-autoload --no-dev --optimize --classmap-authoritative --no-scripts \
     && mkdir -p var/cache var/log \
-    && DATABASE_URL='mysql://build:build@127.0.0.1:3306/build?serverVersion=8.0&charset=utf8mb4' \
-    DOCTRINE_ENCRYPTION_ENCRYPT_KEY='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' \
-    APP_SECRET=build-only \
-    php bin/console cache:warmup --env=prod \
+    && export DATABASE_URL='mysql://build:build@127.0.0.1:3306/build?serverVersion=8.0&charset=utf8mb4' \
+       DOCTRINE_ENCRYPTION_ENCRYPT_KEY='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' \
+       APP_SECRET=build-only \
+    && php bin/console cache:warmup --env=prod \
     && php bin/console assets:install public --env=prod \
     && chown -R www-data:www-data var
 
