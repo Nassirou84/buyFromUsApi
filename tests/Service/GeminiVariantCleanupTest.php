@@ -92,9 +92,11 @@ final class GeminiVariantCleanupTest extends TestCase
 
     public function testGenerateProductContentCleansTheVariants(): void
     {
-        $sentToAi = null;
+        // generateProductContentFor makes two calls: the big rewrite, then a focused title/details translation
+        // follow-up (see GeminiService::enforceTitleAndDetailsTranslation). Only the first one sees the variants.
+        $sentToAi = [];
         $platform = new InMemoryPlatform(static function ($model, MessageBag $input) use (&$sentToAi): string {
-            $sentToAi = (string) $input->getUserMessage()?->asText();
+            $sentToAi[] = (string) $input->getUserMessage()?->asText();
 
             return (string) json_encode([
                 'title' => 'Chemise',
@@ -114,8 +116,8 @@ final class GeminiVariantCleanupTest extends TestCase
             ],
         ]);
 
-        self::assertStringContainsString('"index": 3', (string) $sentToAi);
-        self::assertStringNotContainsString('Protection Plan', (string) $sentToAi, 'warranty variants never reach the AI');
+        self::assertStringContainsString('"index": 3', (string) $sentToAi[0]);
+        self::assertStringNotContainsString('Protection Plan', (string) $sentToAi[0], 'warranty variants never reach the AI');
         self::assertSame([
             ['sourceIndex' => 0, 'title' => 'Rouge', 'price' => 20],
             ['sourceIndex' => 3, 'title' => 'Bleu', 'price' => 21],
@@ -155,6 +157,51 @@ final class GeminiVariantCleanupTest extends TestCase
         self::assertSame('A TV', $product['description'], 'an empty answer keeps the original');
         self::assertSame([['type' => 'Résolution', 'value' => '4K']], $product['details']);
         self::assertArrayNotHasKey('invented', $product);
+    }
+
+    public function testTitleAndDetailsTranslationFollowUpOverridesTheBigRewrite(): void
+    {
+        // The big rewrite call left the title and a detail untranslated; the focused follow-up call fixes both.
+        $calls = 0;
+        $platform = new InMemoryPlatform(static function () use (&$calls): string {
+            ++$calls;
+
+            return 1 === $calls
+                ? (string) json_encode(['title' => 'TV', 'details' => [['type' => 'Resolution', 'value' => '4K']]])
+                : (string) json_encode(['title' => 'Télé', 'details' => [['type' => 'Résolution', 'value' => '4K']]]);
+        });
+
+        $product = (new GeminiService($platform))->generateProductContentFor([
+            'title' => 'TV',
+            'details' => [['type' => 'Resolution', 'value' => '4K']],
+        ]);
+
+        self::assertSame(2, $calls);
+        self::assertSame('Télé', $product['title']);
+        self::assertSame([['type' => 'Résolution', 'value' => '4K']], $product['details']);
+    }
+
+    public function testTitleAndDetailsTranslationFollowUpIsIgnoredWhenItDropsAnEntry(): void
+    {
+        // The follow-up came back with fewer details than it was given: not trusted, the big rewrite's answer stands.
+        $calls = 0;
+        $platform = new InMemoryPlatform(static function () use (&$calls): string {
+            ++$calls;
+
+            return 1 === $calls
+                ? (string) json_encode(['title' => 'Télévision', 'details' => [['type' => 'Résolution', 'value' => '4K'], ['type' => 'Marque', 'value' => 'Acme']]])
+                : (string) json_encode(['title' => 'Télévision', 'details' => [['type' => 'Résolution', 'value' => '4K']]]);
+        });
+
+        $product = (new GeminiService($platform))->generateProductContentFor([
+            'title' => 'TV',
+            'details' => [['type' => 'Resolution', 'value' => '4K'], ['type' => 'Brand', 'value' => 'Acme']],
+        ]);
+
+        self::assertSame(
+            [['type' => 'Résolution', 'value' => '4K'], ['type' => 'Marque', 'value' => 'Acme']],
+            $product['details'],
+        );
     }
 
     public function testNonApparelKeepsEverySize(): void
