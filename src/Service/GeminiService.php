@@ -88,6 +88,7 @@ TEXT;
     $raw = $this->platform->invoke(self::MODEL, $messages)->getResult()->getContent();
 
     $product = self::mergeText($data, $this->decodeJson($raw));
+    $product = $this->enforceTitleAndDetailsTranslation($product, 'French');
     // Backstop: outside clothing and shoes, a variant the model dropped is put back.
     $isApparel = true === $product['isApparel'];
     unset($product['isApparel']);
@@ -95,6 +96,70 @@ TEXT;
     $product['sizeType'] = $isApparel ? SizeTypeEnum::tryFrom((string) ($product['sizeType'] ?? ''))?->value : null;
 
     return $product;
+  }
+
+  /**
+   * Guarantees the title and every detail's label and value end up in $targetLanguage: the big rewrite call above
+   * carries dozens of instructions (clean-up, variants, sizing...) and sometimes leaves the title or a detail in
+   * the original language among all of them. This runs right after, as a small, focused follow-up whose only job
+   * is that translation, so it is far more reliable than counting on the big call to have done it too.
+   *
+   * A malformed answer, or one that does not keep every detail (same count, same order), is ignored: the product
+   * keeps whatever the big rewrite call already gave it.
+   *
+   * @param array<string, mixed> $product
+   *
+   * @return array<string, mixed>
+   */
+  private function enforceTitleAndDetailsTranslation(array $product, string $targetLanguage): array
+  {
+    $details = is_array($product['details'] ?? null) ? $product['details'] : [];
+
+    try {
+      $translated = $this->translateTitleAndDetails((string) ($product['title'] ?? ''), $details, $targetLanguage);
+    } catch (\JsonException) {
+      return $product;
+    }
+
+    if (is_string($translated['title'] ?? null) && '' !== trim($translated['title'])) {
+      $product['title'] = trim($translated['title']);
+    }
+    $translatedDetails = $translated['details'] ?? null;
+    if (is_array($translatedDetails) && array_is_list($translatedDetails) && count($translatedDetails) === count($details)) {
+      $product['details'] = $translatedDetails;
+    }
+
+    return $product;
+  }
+
+  /**
+   * Translates only the title and the details' labels ("type" or "name") and values, nothing else: no rewrite,
+   * no clean-up, no added or removed entry. Kept separate from generateProductContentFor's big prompt so this one
+   * job cannot get lost among that prompt's many other instructions.
+   *
+   * @param array<int, array<string, mixed>> $details
+   *
+   * @return array<string, mixed>
+   *
+   * @throws \JsonException when the model output is not valid JSON
+   */
+  private function translateTitleAndDetails(string $title, array $details, string $targetLanguage): array
+  {
+    $systemInstruction = <<<TEXT
+You are a translator, not an editor: translate only, never rewrite, summarize, shorten, add or remove anything.
+Return ONLY one valid JSON object with exactly the keys "title" and "details", no markdown fences and no text around it. JSON key names stay exactly as in the input, in English: never translate or rename a key.
+- "title": translate it into {$targetLanguage}. Keep brand names, model numbers and standard acronyms as they are (4K, HDMI, USB, Wi-Fi, Bluetooth, QLED...). Every word carrying useful information (brand, type, model, attributes) must survive.
+- "details": an array of objects. For every entry, in the same order, translate BOTH the label (the text held by "type" or "name") AND the text held by "value" into {$targetLanguage}. Never add, remove, merge or reorder an entry, whatever its content. Keep brand names, model numbers and standard acronyms as they are; write units in {$targetLanguage} (e.g. inches -> pouces) without changing the number.
+TEXT;
+
+    $messages = new MessageBag(
+      Message::forSystem($systemInstruction),
+      Message::ofUser(json_encode(['title' => $title, 'details' => $details], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)),
+    );
+
+    $raw = $this->platform->invoke(self::MODEL, $messages)->getResult()->getContent();
+
+    return $this->decodeJson($raw);
   }
 
   /**
