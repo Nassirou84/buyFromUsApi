@@ -21,8 +21,6 @@ class CorsListener
         . 'X-Device-Key-Id, X-Device-Public-Key, X-Device-Timestamp, X-Device-Nonce, X-Device-Signature, X-Device-Type, X-Device-Name';
 
     private array $allowedOrigins = [
-        'http://localhost:3000',
-        'http://127.0.0.1:3000',
         'https://buy-from-us-self.vercel.app'
     ];
 
