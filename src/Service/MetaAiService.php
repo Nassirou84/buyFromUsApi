@@ -69,6 +69,19 @@ class MetaAiService
         . 'it overrides the Shot above, and add no text, specifications, labels, callouts or graphics of any kind. '
         . self::APPAREL_DIRECTION;
 
+    /** Words in the product name or category that mark a gaming laptop (French or English, and the gaming ranges). */
+    private const GAMING_PATTERN = '/\\b(gaming|gamer|jeux?\\s+vid[ée]o|rog|tuf|legion|predator|nitro|omen|victus|alienware|aorus|'
+        . 'razer\\s+blade|msi\\s+(katana|raider|stealth|titan|cyborg|crosshair|vector|pulse|sword))\\b/iu';
+
+    /** Well-known games whose key art becomes a gaming laptop's wallpaper; one is picked at random. */
+    public const GAMING_WALLPAPERS = [
+        'Cyberpunk 2077', 'Elden Ring', 'Call of Duty', 'Fortnite', 'Valorant', 'League of Legends', 'Apex Legends',
+        'God of War', 'Halo', 'Forza Horizon', 'The Witcher 3', 'Assassin\'s Creed', 'Red Dead Redemption 2',
+    ];
+
+    /** Spec names that carry the processor or the graphics card, for the stickers of an edited wallpaper. */
+    private const CHIP_SPEC_PATTERN = '/(processeur|processor|cpu|chip|puce|graphi|gpu|vid[ée]o)/iu';
+
     private const MODEL_DEFAULT = 'Any person or mannequin shown has dark Black skin, unless the additional instructions '
         . 'ask otherwise.';
 
@@ -113,7 +126,7 @@ TEXT;
     /**
      * Turns a product photo into catalog imagery, briefed as a professional e-commerce photographer.
      *
-     * @param array{title?: string|null, brand?: string|null, category?: string|null, subcategory?: string|null, description?: string|null, features?: list<string>, style?: string|null, specs?: list<string>, instructions?: string|null} $context
+     * @param array{title?: string|null, brand?: string|null, category?: string|null, subcategory?: string|null, description?: string|null, features?: list<string>, style?: string|null, specs?: list<string>, instructions?: string|null, editWallpaper?: bool} $context
      * @param list<Image>                                                                                                                                                                                                                   $references other photos of the same product (showcase only), so the model copies the real
      *                                                                                                                                                                                                                                                  product instead of drawing it from memory
      *
@@ -189,7 +202,7 @@ TEXT;
     }
 
     /**
-     * @param array{title?: string|null, brand?: string|null, category?: string|null, subcategory?: string|null, description?: string|null, features?: list<string>, style?: string|null, specs?: list<string>, instructions?: string|null, referenceCount?: int} $context
+     * @param array{title?: string|null, brand?: string|null, category?: string|null, subcategory?: string|null, description?: string|null, features?: list<string>, style?: string|null, specs?: list<string>, instructions?: string|null, editWallpaper?: bool, referenceCount?: int} $context
      */
     public static function buildProductImagePrompt(string $mode, array $context): string
     {
@@ -210,15 +223,23 @@ TEXT;
         if (self::IMAGE_MODE_POLISH === $mode) {
             // The main image must stay the source photo: only its resolution, its shadows and the language of its
             // text change. The store sells in French, so any visible text is rewritten in French, in the store's font.
-            $lines[] = 'Task: enhance the attached photo for use as the main catalog image. Make ONLY these three changes:';
+            $wallpaper = true === ($context['editWallpaper'] ?? false);
+            $lines[] = 'Task: enhance the attached photo for use as the main catalog image. Make ONLY these '
+                . ($wallpaper ? 'five' : 'three') . ' changes:';
             $lines[] = '- Resolution: upscale it and make it sharper and cleaner (remove blur, noise, pixelation and compression artifacts).';
             $lines[] = '- Shadows: reduce harsh or dark shadows so the product is evenly lit.';
             $lines[] = '- Text: if the image shows any written text (labels, callouts, captions, badges, specification names and '
                 . 'values, units), translate every word of it into French and rewrite it in the Montserrat typeface, in the same '
                 . 'place, size, colour and weight. Keep brand names, model names, logos and numbers exactly as they are. If the '
                 . 'image has no text, do not add any.';
-            $lines[] = 'Change NOTHING else: keep exactly the same product, background, framing, crop, camera angle, composition, colours, '
-                . 'tags and labels. Do not remove, add, move or restyle anything.';
+            if ($wallpaper) {
+                array_push($lines, ...self::wallpaperChanges($context));
+            }
+            $lines[] = $wallpaper
+                ? 'Change NOTHING else: keep exactly the same product, background, framing, crop, camera angle, composition '
+                    . 'and colours. Apart from the screen wallpaper and the stickers above, do not remove, add, move or restyle anything.'
+                : 'Change NOTHING else: keep exactly the same product, background, framing, crop, camera angle, composition, colours, '
+                    . 'tags and labels. Do not remove, add, move or restyle anything.';
         } else {
             $style = $context['style'] ?? null;
             $isApparel = 1 === preg_match(self::APPAREL_PATTERN, '' !== $category ? $category : $product);
@@ -276,6 +297,50 @@ TEXT;
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Polish with "Edit wallpaper": a laptop's screen gets its operating system's default wallpaper (a well-known
+     * game's key art on a gaming laptop), and its stickers are cleaned up to the processor and graphics card ones,
+     * added when missing but only for a chip the store named, so the photo never claims hardware it doesn't have.
+     *
+     * @param array{title?: string|null, category?: string|null, subcategory?: string|null, specs?: list<string>} $context
+     *
+     * @return list<string> prompt lines
+     */
+    private static function wallpaperChanges(array $context): array
+    {
+        $title = trim((string) ($context['title'] ?? ''));
+        $gaming = 1 === preg_match(
+            self::GAMING_PATTERN,
+            implode(' ', [$title, (string) ($context['category'] ?? ''), (string) ($context['subcategory'] ?? '')]),
+        );
+        $chips = array_values(array_filter(
+            self::cleanList($context['specs'] ?? []),
+            static fn (string $spec): bool => 1 === preg_match(self::CHIP_SPEC_PATTERN, explode(':', $spec, 2)[0]),
+        ));
+
+        $lines = [];
+        $lines[] = $gaming
+            ? sprintf('- Screen wallpaper: this is a gaming laptop. Turn its screen on and show the official key art of the game %s as the '
+                . 'desktop wallpaper, filling the screen, sharp and well lit, with no desktop icons, windows or text.', self::GAMING_WALLPAPERS[random_int(0, count(self::GAMING_WALLPAPERS) - 1)])
+            : '- Screen wallpaper: turn the laptop screen on and show the default desktop wallpaper of the operating system '
+                . 'it comes with (the Windows 11 default for a Windows laptop, the macOS default for a MacBook, the ChromeOS '
+                . 'default for a Chromebook), filling the screen, with no desktop icons, windows or text.';
+        $lines[] = '- Stickers: remove every sticker on the laptop body (energy labels, promotional, store, Windows or feature '
+            . 'stickers) except the processor sticker (Intel, AMD, Apple chip…) and the graphics card sticker (NVIDIA GeForce, '
+            . 'AMD Radeon…). Keep those exactly as they are. If the processor or graphics card sticker is missing, add it on the '
+            . 'palm rest beside the touchpad, as a small official-looking factory sticker, but ONLY for a chip named in the product '
+            . 'name or the specifications below; never invent a chip.';
+        if ([] !== $chips) {
+            $lines[] = 'Processor and graphics card specifications:';
+            foreach (array_slice($chips, 0, 4) as $chip) {
+                $lines[] = '  - ' . $chip;
+            }
+        }
+        $lines[] = 'If the product is not a laptop or its screen is not visible, skip the wallpaper and sticker changes.';
+
+        return $lines;
     }
 
     /**

@@ -133,6 +133,8 @@ final class MetaAiController extends AbstractController
             'style' => MetaAiService::IMAGE_MODE_SHOWCASE === $mode ? $style : null,
             'specs' => $this->stringList($input->all()['specs'] ?? [], self::MAX_SPECS, 120),
             'instructions' => $instructions,
+            // Polish only: a laptop gets a new screen wallpaper and its stickers cleaned up to the chip ones.
+            'editWallpaper' => MetaAiService::IMAGE_MODE_POLISH === $mode && $input->getBoolean('editWallpaper'),
         ];
 
         // Showcase only: other photos of the product, so the model copies the real thing (a new phone model is
