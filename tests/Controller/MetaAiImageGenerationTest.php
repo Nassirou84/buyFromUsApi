@@ -124,6 +124,33 @@ final class MetaAiImageGenerationTest extends WebTestCase
         self::assertSame(['mimeType' => 'image/png', 'data' => self::PNG_BASE64], $data['image']);
     }
 
+    /**
+     * @return iterable<string, array{array<string, string>, string, bool}>
+     */
+    public static function editWallpaperRequests(): iterable
+    {
+        yield 'polish, ticked' => [['mode' => 'polish', 'editWallpaper' => '1'], 'polish', true];
+        yield 'polish, not ticked' => [['mode' => 'polish'], 'polish', false];
+        yield 'showcase never edits the wallpaper' => [['mode' => 'showcase', 'style' => 'studio', 'editWallpaper' => '1'], 'showcase', false];
+    }
+
+    /**
+     * @param array<string, string> $fields
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('editWallpaperRequests')]
+    public function testOnlyPolishPassesEditWallpaper(array $fields, string $mode, bool $editWallpaper): void
+    {
+        $this->loginAs(['ROLE_ADMIN']);
+        $this->metaAi->expects(self::once())
+            ->method('generateProductImage')
+            ->with($mode, self::anything(), self::callback(static fn (array $context): bool => $editWallpaper === $context['editWallpaper']))
+            ->willReturn(['image' => ['mimeType' => 'image/png', 'data' => self::PNG_BASE64], 'text' => null]);
+
+        $this->post([...$fields, 'title' => 'MSI Katana 15'], ['image' => $this->pngUpload()]);
+
+        self::assertResponseIsSuccessful();
+    }
+
     public function testGeneratesAShowcaseInTheChosenStyleWithTheSpecs(): void
     {
         $this->loginAs(['ROLE_ADMIN']);

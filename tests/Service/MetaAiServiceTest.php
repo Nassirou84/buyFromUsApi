@@ -233,6 +233,71 @@ final class MetaAiServiceTest extends TestCase
         self::assertStringContainsString('short, legible French labels', MetaAiService::IMAGE_STYLES['specs']);
     }
 
+    public function testPolishLeavesTheWallpaperAndStickersAloneByDefault(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', ['title' => 'ASUS ROG Strix G16']);
+
+        self::assertStringContainsString('Make ONLY these three changes', $prompt);
+        self::assertStringNotContainsString('wallpaper', $prompt);
+        self::assertStringNotContainsString('sticker', $prompt);
+    }
+
+    public function testEditWallpaperGivesALaptopItsSystemWallpaperAndOnlyItsChipStickers(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', [
+            'title' => 'HP Pavilion 15 Intel Core i5',
+            'category' => 'Ordinateurs',
+            'subcategory' => 'PC portables',
+            'specs' => ['Processeur: Intel Core i5-1335U', 'Carte graphique: Intel Iris Xe', 'RAM: 16 Go'],
+            'editWallpaper' => true,
+        ]);
+
+        self::assertStringContainsString('Make ONLY these five changes', $prompt);
+        self::assertStringContainsString('default desktop wallpaper of the operating system', $prompt);
+        self::assertStringContainsString('the Windows 11 default for a Windows laptop', $prompt);
+        self::assertStringContainsString('except the processor sticker', $prompt);
+        self::assertStringContainsString('ONLY for a chip named in the product name or the specifications below; never invent a chip', $prompt);
+        self::assertStringContainsString('- Processeur: Intel Core i5-1335U', $prompt);
+        self::assertStringContainsString('- Carte graphique: Intel Iris Xe', $prompt);
+        // Only the chip specifications go along.
+        self::assertStringNotContainsString('RAM: 16 Go', $prompt);
+        self::assertStringNotContainsString('key art', $prompt);
+        self::assertStringContainsString('Apart from the screen wallpaper and the stickers above', $prompt);
+        self::assertStringContainsString('If the product is not a laptop or its screen is not visible, skip', $prompt);
+    }
+
+    /**
+     * @return iterable<string, array{array{title: string, subcategory?: string}}>
+     */
+    public static function gamingLaptops(): iterable
+    {
+        yield 'gaming in the name' => [['title' => 'Lenovo IdeaPad Gaming 3']];
+        yield 'gaming range' => [['title' => 'ASUS ROG Strix G16 RTX 4060']];
+        yield 'msi range' => [['title' => 'MSI Katana 15']];
+        yield 'gaming subcategory' => [['title' => 'Laptop 15"', 'subcategory' => 'PC portables gamer']];
+    }
+
+    /**
+     * @param array{title: string, subcategory?: string} $product
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('gamingLaptops')]
+    public function testEditWallpaperPutsAWellKnownGameOnAGamingLaptop(array $product): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', [...$product, 'editWallpaper' => true]);
+
+        self::assertStringContainsString('this is a gaming laptop', $prompt);
+        $games = array_filter(MetaAiService::GAMING_WALLPAPERS, static fn (string $game): bool => str_contains($prompt, 'key art of the game ' . $game . ' as'));
+        self::assertCount(1, $games);
+        self::assertStringNotContainsString('default desktop wallpaper', $prompt);
+    }
+
+    public function testShowcaseIgnoresEditWallpaper(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('showcase', ['title' => 'MSI Katana 15', 'style' => 'studio', 'editWallpaper' => true]);
+
+        self::assertStringNotContainsString('wallpaper', $prompt);
+    }
+
     public function testPolishGetsNoFactsAndAddsNoText(): void
     {
         $prompt = MetaAiService::buildProductImagePrompt('polish', [
