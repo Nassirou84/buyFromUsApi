@@ -82,6 +82,16 @@ class MetaAiService
     /** Spec names that carry the processor or the graphics card, for the stickers of an edited wallpaper. */
     private const CHIP_SPEC_PATTERN = '/(processeur|processor|cpu|chip|puce|graphi|gpu|vid[ée]o)/iu';
 
+    /** Closes the list of polish changes when the laptop edit is on. */
+    private const LAPTOP_ONLY_NOTE = 'The screen wallpaper, text and sticker changes are for laptops only. If the product is not '
+        . 'a laptop, skip them and leave its text, stickers and screen exactly as they are. If it is a laptop, skip the '
+        . 'wallpaper only when no part of the screen can be seen at all (a closed lid, or a view of the back).';
+
+    /** Lines a variant card may list. */
+    public const MAX_VARIANT_SPECS = 4;
+
+    private const NUMBER_WORDS = [3 => 'three', 4 => 'four', 5 => 'five', 6 => 'six'];
+
     private const MODEL_DEFAULT = 'Any person or mannequin shown has dark Black skin, unless the additional instructions '
         . 'ask otherwise.';
 
@@ -126,7 +136,7 @@ TEXT;
     /**
      * Turns a product photo into catalog imagery, briefed as a professional e-commerce photographer.
      *
-     * @param array{title?: string|null, brand?: string|null, category?: string|null, subcategory?: string|null, description?: string|null, features?: list<string>, style?: string|null, specs?: list<string>, instructions?: string|null, editWallpaper?: bool} $context
+     * @param array{title?: string|null, brand?: string|null, category?: string|null, subcategory?: string|null, description?: string|null, features?: list<string>, style?: string|null, specs?: list<string>, instructions?: string|null, editWallpaper?: bool, variantSpecs?: list<string>} $context
      * @param list<Image>                                                                                                                                                                                                                   $references other photos of the same product (showcase only), so the model copies the real
      *                                                                                                                                                                                                                                                  product instead of drawing it from memory
      *
@@ -202,7 +212,7 @@ TEXT;
     }
 
     /**
-     * @param array{title?: string|null, brand?: string|null, category?: string|null, subcategory?: string|null, description?: string|null, features?: list<string>, style?: string|null, specs?: list<string>, instructions?: string|null, editWallpaper?: bool, referenceCount?: int} $context
+     * @param array{title?: string|null, brand?: string|null, category?: string|null, subcategory?: string|null, description?: string|null, features?: list<string>, style?: string|null, specs?: list<string>, instructions?: string|null, editWallpaper?: bool, variantSpecs?: list<string>, referenceCount?: int} $context
      */
     public static function buildProductImagePrompt(string $mode, array $context): string
     {
@@ -224,22 +234,46 @@ TEXT;
             // The main image must stay the source photo: only its resolution, its shadows and the language of its
             // text change. The store sells in French, so any visible text is rewritten in French, in the store's font.
             $wallpaper = true === ($context['editWallpaper'] ?? false);
+            // A variant's own specs (electronics), shown on a small card: the one text the polish adds.
+            $variantSpecs = array_slice(self::cleanList($context['variantSpecs'] ?? []), 0, self::MAX_VARIANT_SPECS);
+            $changes = 3 + ($wallpaper ? 2 : 0) + ([] !== $variantSpecs ? 1 : 0);
             $lines[] = 'Task: enhance the attached photo for use as the main catalog image. Make ONLY these '
-                . ($wallpaper ? 'five' : 'three') . ' changes:';
+                . self::NUMBER_WORDS[$changes] . ' changes:';
             $lines[] = '- Resolution: upscale it and make it sharper and cleaner (remove blur, noise, pixelation and compression artifacts).';
             $lines[] = '- Shadows: reduce harsh or dark shadows so the product is evenly lit.';
-            $lines[] = '- Text: if the image shows any written text (labels, callouts, captions, badges, specification names and '
-                . 'values, units), translate every word of it into French and rewrite it in the Montserrat typeface, in the same '
-                . 'place, size, colour and weight. Keep brand names, model names, logos and numbers exactly as they are. If the '
-                . 'image has no text, do not add any.';
             if ($wallpaper) {
+                // Laptop edit: strict, the only writing left is the chip stickers (and what is printed on the laptop itself).
                 array_push($lines, ...self::wallpaperChanges($context));
+            } else {
+                $lines[] = '- Text: if the image shows any written text (labels, callouts, captions, badges, specification names and '
+                    . 'values, units), translate every word of it into French and rewrite it in the Montserrat typeface, in the same '
+                    . 'place, size, colour and weight. Keep brand names, model names, logos and numbers exactly as they are. If the '
+                    . 'image has no text, do not add any' . ([] !== $variantSpecs ? ' apart from the variant card below.' : '.');
+            }
+            if ([] !== $variantSpecs) {
+                $lines[] = '- Variant card: add one small, compact spec card at the bottom of the image, like the spec badges of a '
+                    . 'premium electronics store: a rounded white or light grey card, centred, with a subtle shadow, never covering '
+                    . 'the product, taking at most a fifth of the image height. Inside, show each specification below as one item: '
+                    . 'a small, simple line icon matching it (a memory chip for RAM, a drive for storage, a processor for a CPU, a '
+                    . 'screen for a display size, a battery for capacity, a plug or lightning bolt for power, a colour dot for a '
+                    . 'colour, a generic tag otherwise) followed by its short text. Lay the items out side by side in one row (two '
+                    . 'rows if they do not fit), evenly spaced, with the icons in one accent colour. The text is small (clearly '
+                    . 'smaller than any heading, but legible), medium weight, dark grey, translated into French and written in the '
+                    . 'Montserrat typeface. No title, no plain paragraph of text. Keep numbers, units, brand and model names exactly '
+                    . 'as they are. Show only these items, nothing else:';
+                foreach ($variantSpecs as $spec) {
+                    $lines[] = '  - ' . $spec;
+                }
+            }
+            if ($wallpaper) {
+                $lines[] = self::LAPTOP_ONLY_NOTE;
             }
             $lines[] = $wallpaper
                 ? 'Change NOTHING else: keep exactly the same product, background, framing, crop, camera angle, composition '
-                    . 'and colours. Apart from the screen wallpaper and the stickers above, do not remove, add, move or restyle anything.'
+                    . 'and colours (the screen excepted). Apart from the screen wallpaper' . ([] !== $variantSpecs ? ', the stickers and the variant card' : ' and the stickers')
+                    . ' above, do not remove, add, move or restyle anything.'
                 : 'Change NOTHING else: keep exactly the same product, background, framing, crop, camera angle, composition, colours, '
-                    . 'tags and labels. Do not remove, add, move or restyle anything.';
+                    . 'tags and labels. Do not remove, add, move or restyle anything' . ([] !== $variantSpecs ? ' apart from adding the variant card.' : '.');
         } else {
             $style = $context['style'] ?? null;
             $isApparel = 1 === preg_match(self::APPAREL_PATTERN, '' !== $category ? $category : $product);
@@ -300,9 +334,10 @@ TEXT;
     }
 
     /**
-     * Polish with "Edit wallpaper": a laptop's screen gets its operating system's default wallpaper (a well-known
-     * game's key art on a gaming laptop), and its stickers are cleaned up to the processor and graphics card ones,
-     * added when missing but only for a chip the store named, so the photo never claims hardware it doesn't have.
+     * Polish with "Edit wallpaper", strict and for laptops only: every text on the image is removed, the screen gets its
+     * operating system's default wallpaper (a well-known game's key art on a gaming laptop), and the only stickers left
+     * are the processor and graphics card ones, added when missing but only for a chip the store named, so the photo
+     * never claims hardware it doesn't have.
      *
      * @param array{title?: string|null, category?: string|null, subcategory?: string|null, specs?: list<string>} $context
      *
@@ -320,15 +355,22 @@ TEXT;
             static fn (string $spec): bool => 1 === preg_match(self::CHIP_SPEC_PATTERN, explode(':', $spec, 2)[0]),
         ));
 
+        // The screen comes first: it is the change the model most often skips, keeping what the photo shows on it.
+        $replace = ' This change is required: replace whatever the screen shows now (a picture, an app, a marketing visual, a '
+            . 'black or switched-off screen) so the screen shows only this wallpaper, edge to edge inside the bezel, bright, sharp '
+            . 'and seen at the screen\'s own angle, with no desktop icons, taskbar, windows or text.';
         $lines = [];
         $lines[] = $gaming
-            ? sprintf('- Screen wallpaper: this is a gaming laptop. Turn its screen on and show the official key art of the game %s as the '
-                . 'desktop wallpaper, filling the screen, sharp and well lit, with no desktop icons, windows or text.', self::GAMING_WALLPAPERS[random_int(0, count(self::GAMING_WALLPAPERS) - 1)])
-            : '- Screen wallpaper: turn the laptop screen on and show the default desktop wallpaper of the operating system '
-                . 'it comes with (the Windows 11 default for a Windows laptop, the macOS default for a MacBook, the ChromeOS '
-                . 'default for a Chromebook), filling the screen, with no desktop icons, windows or text.';
-        $lines[] = '- Stickers: remove every sticker on the laptop body (energy labels, promotional, store, Windows or feature '
-            . 'stickers) except the processor sticker (Intel, AMD, Apple chip…) and the graphics card sticker (NVIDIA GeForce, '
+            ? sprintf('- Screen wallpaper: this is a gaming laptop. Show the official key art of the game %s as its desktop '
+                . 'wallpaper, without the game\'s title or logo.', self::GAMING_WALLPAPERS[random_int(0, count(self::GAMING_WALLPAPERS) - 1)]) . $replace
+            : '- Screen wallpaper: show ' . self::defaultWallpaper($context) . $replace;
+        $lines[] = '- Text: remove ALL written text from the image: callouts, captions, badges, banners, specification lists, '
+            . 'prices, watermarks, store names and any text overlaid on or around the laptop. The only writing allowed to remain '
+            . 'is the processor and graphics card stickers described below, plus the brand logo and keyboard key labels printed on '
+            . 'the laptop itself, and the variant card when one is asked for. Fill removed areas with the surrounding background so no '
+            . 'trace is left. Do not add any other text.';
+        $lines[] = '- Stickers: remove every sticker on the laptop body (energy labels, promotional, store, Windows, feature or '
+            . 'any other stickers) except the processor sticker (Intel, AMD, Apple chip…) and the graphics card sticker (NVIDIA GeForce, '
             . 'AMD Radeon…). Keep those exactly as they are. If the processor or graphics card sticker is missing, add it on the '
             . 'palm rest beside the touchpad, as a small official-looking factory sticker, but ONLY for a chip named in the product '
             . 'name or the specifications below; never invent a chip.';
@@ -338,9 +380,28 @@ TEXT;
                 $lines[] = '  - ' . $chip;
             }
         }
-        $lines[] = 'If the product is not a laptop or its screen is not visible, skip the wallpaper and sticker changes.';
 
         return $lines;
+    }
+
+    /**
+     * The default wallpaper of the laptop's operating system, described so the model can draw it: a MacBook runs macOS,
+     * a Chromebook ChromeOS, any other laptop Windows 11.
+     *
+     * @param array{title?: string|null, brand?: string|null} $context
+     */
+    private static function defaultWallpaper(array $context): string
+    {
+        $name = trim((string) ($context['brand'] ?? '')) . ' ' . trim((string) ($context['title'] ?? ''));
+
+        return match (true) {
+            1 === preg_match('/\\b(macbook|apple)\\b/i', $name) => 'the default macOS desktop wallpaper of a MacBook: a vivid abstract '
+                . 'image of smooth, flowing waves of colour.',
+            1 === preg_match('/\\bchromebook\\b/i', $name) => 'the default ChromeOS desktop wallpaper of a Chromebook: soft, '
+                . 'abstract rounded shapes in pastel colours.',
+            default => 'the default Windows 11 desktop wallpaper ("Bloom"): a large, soft, translucent blue flower-like '
+                . 'ribbon shape with layered petals, on a light blue background.',
+        };
     }
 
     /**

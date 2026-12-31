@@ -124,6 +124,32 @@ final class MetaAiImageGenerationTest extends WebTestCase
         self::assertSame(['mimeType' => 'image/png', 'data' => self::PNG_BASE64], $data['image']);
     }
 
+    public function testPolishPassesTheVariantSpecs(): void
+    {
+        $this->loginAs(['ROLE_ADMIN']);
+        $this->metaAi->expects(self::once())
+            ->method('generateProductImage')
+            ->with('polish', self::anything(), self::callback(static fn (array $context): bool => ['256GB', 'Black'] === $context['variantSpecs']))
+            ->willReturn(['image' => ['mimeType' => 'image/png', 'data' => self::PNG_BASE64], 'text' => null]);
+
+        $this->post(['mode' => 'polish', 'variantSpecs' => [' 256GB ', '', 'Black']], ['image' => $this->pngUpload()]);
+
+        self::assertResponseIsSuccessful();
+    }
+
+    public function testShowcaseDropsTheVariantSpecs(): void
+    {
+        $this->loginAs(['ROLE_ADMIN']);
+        $this->metaAi->expects(self::once())
+            ->method('generateProductImage')
+            ->with('showcase', self::anything(), self::callback(static fn (array $context): bool => [] === $context['variantSpecs']))
+            ->willReturn(['image' => ['mimeType' => 'image/png', 'data' => self::PNG_BASE64], 'text' => null]);
+
+        $this->post(['mode' => 'showcase', 'style' => 'studio', 'variantSpecs' => ['256GB']], ['image' => $this->pngUpload()]);
+
+        self::assertResponseIsSuccessful();
+    }
+
     /**
      * @return iterable<string, array{array<string, string>, string, bool}>
      */
