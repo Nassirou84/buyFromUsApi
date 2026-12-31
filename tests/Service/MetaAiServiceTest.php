@@ -253,8 +253,8 @@ final class MetaAiServiceTest extends TestCase
         ]);
 
         self::assertStringContainsString('Make ONLY these five changes', $prompt);
-        self::assertStringContainsString('default desktop wallpaper of the operating system', $prompt);
-        self::assertStringContainsString('the Windows 11 default for a Windows laptop', $prompt);
+        self::assertStringContainsString('- Screen wallpaper: show the default Windows 11 desktop wallpaper ("Bloom")', $prompt);
+        self::assertStringContainsString('This change is required: replace whatever the screen shows now', $prompt);
         self::assertStringContainsString('except the processor sticker', $prompt);
         self::assertStringContainsString('ONLY for a chip named in the product name or the specifications below; never invent a chip', $prompt);
         self::assertStringContainsString('- Processeur: Intel Core i5-1335U', $prompt);
@@ -263,7 +263,15 @@ final class MetaAiServiceTest extends TestCase
         self::assertStringNotContainsString('RAM: 16 Go', $prompt);
         self::assertStringNotContainsString('key art', $prompt);
         self::assertStringContainsString('Apart from the screen wallpaper and the stickers above', $prompt);
-        self::assertStringContainsString('If the product is not a laptop or its screen is not visible, skip', $prompt);
+        self::assertStringContainsString('The screen wallpaper, text and sticker changes are for laptops only. If the product is not a laptop, skip them', $prompt);
+        self::assertStringContainsString('skip the wallpaper only when no part of the screen can be seen at all', $prompt);
+        // The changes are one list: the screen first, the laptop-only note after the last change.
+        self::assertLessThan(strpos($prompt, '- Text: remove ALL'), strpos($prompt, '- Screen wallpaper'));
+        self::assertGreaterThan(strpos($prompt, '- Stickers'), strpos($prompt, 'for laptops only'));
+        // Strict: every text goes, nothing is translated.
+        self::assertStringContainsString('- Text: remove ALL written text from the image', $prompt);
+        self::assertStringContainsString('The only writing allowed to remain is the processor and graphics card stickers', $prompt);
+        self::assertStringNotContainsString('translate every word', $prompt);
     }
 
     /**
@@ -286,9 +294,74 @@ final class MetaAiServiceTest extends TestCase
         $prompt = MetaAiService::buildProductImagePrompt('polish', [...$product, 'editWallpaper' => true]);
 
         self::assertStringContainsString('this is a gaming laptop', $prompt);
-        $games = array_filter(MetaAiService::GAMING_WALLPAPERS, static fn (string $game): bool => str_contains($prompt, 'key art of the game ' . $game . ' as'));
+        self::assertStringContainsString("without the game's title or logo", $prompt);
+        self::assertStringContainsString('This change is required', $prompt);
+        $games = array_filter(MetaAiService::GAMING_WALLPAPERS, static fn (string $game): bool => str_contains($prompt, 'key art of the game ' . $game . ' as its desktop wallpaper'));
         self::assertCount(1, $games);
         self::assertStringNotContainsString('default desktop wallpaper', $prompt);
+    }
+
+    public function testAVariantWithSpecsGetsASmallSpecCard(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', [
+            'title' => 'Samsung Galaxy S24 - 256GB / Black',
+            'variantSpecs' => ['256GB', ' ', 'Black', 'A', 'B', 'too many'],
+        ]);
+
+        self::assertStringContainsString('Make ONLY these four changes', $prompt);
+        self::assertStringContainsString('- Variant card: add one small, compact spec card at the bottom of the image', $prompt);
+        // Icon and text items, small text: not a plain block of text.
+        self::assertStringContainsString('a small, simple line icon matching it', $prompt);
+        self::assertStringContainsString('side by side in one row', $prompt);
+        self::assertStringContainsString('The text is small', $prompt);
+        self::assertStringContainsString('No title, no plain paragraph of text', $prompt);
+        self::assertStringContainsString("  - 256GB\n  - Black\n  - A\n  - B", $prompt);
+        self::assertStringNotContainsString('too many', $prompt);
+        self::assertStringContainsString('do not add any apart from the variant card below', $prompt);
+        self::assertStringContainsString('Do not remove, add, move or restyle anything apart from adding the variant card.', $prompt);
+    }
+
+    public function testTheVariantCardSurvivesTheLaptopTextRemoval(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', [
+            'title' => 'HP Pavilion 15 - 16GB / 512GB',
+            'variantSpecs' => ['16GB', '512GB'],
+            'editWallpaper' => true,
+        ]);
+
+        self::assertStringContainsString('Make ONLY these six changes', $prompt);
+        self::assertStringContainsString('and the variant card when one is asked for', $prompt);
+        self::assertStringContainsString('Apart from the screen wallpaper, the stickers and the variant card above', $prompt);
+    }
+
+    public function testNoVariantCardWithoutSpecs(): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', ['title' => 'Phone', 'variantSpecs' => []]);
+
+        self::assertStringNotContainsString('Variant card', $prompt);
+        self::assertStringContainsString('If the image has no text, do not add any.', $prompt);
+    }
+
+    /**
+     * @return iterable<string, array{array{title: string, brand?: string}, string}>
+     */
+    public static function laptopSystems(): iterable
+    {
+        yield 'windows laptop' => [['title' => 'Dell XPS 13'], 'default Windows 11 desktop wallpaper ("Bloom")'];
+        yield 'macbook' => [['title' => 'MacBook Air M3'], 'default macOS desktop wallpaper of a MacBook'];
+        yield 'apple brand' => [['title' => 'Air 13 M3', 'brand' => 'Apple'], 'default macOS desktop wallpaper'];
+        yield 'chromebook' => [['title' => 'Acer Chromebook 314'], 'default ChromeOS desktop wallpaper of a Chromebook'];
+    }
+
+    /**
+     * @param array{title: string, brand?: string} $product
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('laptopSystems')]
+    public function testTheWallpaperIsTheOneOfTheLaptopsSystem(array $product, string $wallpaper): void
+    {
+        $prompt = MetaAiService::buildProductImagePrompt('polish', [...$product, 'editWallpaper' => true]);
+
+        self::assertStringContainsString('- Screen wallpaper: show the ' . $wallpaper, $prompt);
     }
 
     public function testShowcaseIgnoresEditWallpaper(): void
