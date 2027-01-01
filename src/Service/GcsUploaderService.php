@@ -78,6 +78,32 @@ class GcsUploaderService
     }
 
     /**
+     * Uploads the photo a driver took when dropping a returned item off at the facility, under
+     * "images/returns/{returnUid}/drop-off/", and returns its public URL.
+     */
+    public function uploadReturnDropOffImage(UploadedFile $file, string $returnUid): string
+    {
+        $fileName = sprintf(
+            'images/returns/%s/drop-off/%s.%s',
+            $this->sluggerInterface->slug($returnUid),
+            uniqid(),
+            $file->guessExtension() ?? 'jpg',
+        );
+
+        $this->storageBucket->upload(
+            fopen($file->getPathname(), 'r'),
+            [
+                'name' => $fileName,
+                'metadata' => [
+                    'contentType' => $file->getMimeType(),
+                ],
+            ],
+        );
+
+        return sprintf('https://storage.googleapis.com/%s/%s', $this->storageBucket->name(), $fileName);
+    }
+
+    /**
      * Uploads a product image under "images/products/{slug}/" and returns its public URL.
      */
     public function uploadProductImage(UploadedFile $file, string $slug): string

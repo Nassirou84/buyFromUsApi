@@ -22,4 +22,23 @@ final class ProductReturnItemTest extends TestCase
 
         self::assertSame($scheduledFor, $item->getRedelivery()['scheduledFor']);
     }
+
+    public function testIsNotDroppedOffAtTheFacilityByDefault(): void
+    {
+        $item = new ProductReturnItem();
+
+        self::assertFalse($item->isDroppedOff());
+        self::assertNull($item->getDropOffPhoto());
+        self::assertNull($item->getDroppedOffAt());
+    }
+
+    public function testMarkDroppedOffRecordsThePhotoAndTime(): void
+    {
+        $at = new DateTime('2026-12-31 18:42');
+        $item = (new ProductReturnItem())->markDroppedOff('https://cdn.test/p.jpg', $at);
+
+        self::assertTrue($item->isDroppedOff());
+        self::assertSame('https://cdn.test/p.jpg', $item->getDropOffPhoto());
+        self::assertSame($at, $item->getDroppedOffAt());
+    }
 }

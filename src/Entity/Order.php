@@ -164,7 +164,8 @@ class Order
      * @var Collection<int, OrderItem>
      */
     #[ORM\OneToMany(targetEntity: OrderItem::class, mappedBy: 'currentOrder', orphanRemoval: true)]
-    #[Groups(['order:read'])]
+    // Drivers get the items (product, quantity, serial number) to check at the door, not their prices.
+    #[Groups(['order:read', 'assignDelivery:driver'])]
     private Collection $products;
 
     #[ORM\Column(nullable: true)]

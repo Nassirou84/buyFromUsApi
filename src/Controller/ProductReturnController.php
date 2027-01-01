@@ -145,7 +145,12 @@ final class ProductReturnController extends AbstractController
             return new JsonResponse(['error' => 'condition_required'], Response::HTTP_BAD_REQUEST);
         }
 
-        $item = $productReturnService->updateReturnItemStatus($item, ['condition' => $condition, 'controls' => $data['controls'] ?? []], $user);
+        try {
+            $item = $productReturnService->updateReturnItemStatus($item, ['condition' => $condition, 'controls' => $data['controls'] ?? []], $user);
+        } catch (LogicException $e) {
+            // return_items_not_verified: the items must be checked before inspection starts.
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        }
 
         return new JsonResponse(['success' => true, 'item' => $item]);
     }
@@ -202,7 +207,12 @@ final class ProductReturnController extends AbstractController
             return new JsonResponse(['error' => 'item_not_found'], Response::HTTP_NOT_FOUND);
         }
 
-        $productReturnService->approveReturnItem($item, $user);
+        try {
+            $productReturnService->approveReturnItem($item, $user);
+        } catch (LogicException $e) {
+            // return_items_not_verified
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        }
 
         return new JsonResponse(['success' => true]);
     }
@@ -227,7 +237,12 @@ final class ProductReturnController extends AbstractController
             return new JsonResponse(['error' => 'item_not_found'], Response::HTTP_NOT_FOUND);
         }
 
-        $productReturnService->rejectReturnItem($item, $user);
+        try {
+            $productReturnService->rejectReturnItem($item, $user);
+        } catch (LogicException $e) {
+            // return_items_not_verified
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        }
 
         return new JsonResponse(['success' => true]);
     }
@@ -318,6 +333,52 @@ final class ProductReturnController extends AbstractController
             return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
         } catch (LogicException $e) {
             // return_cannot_be_marked_collected
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        }
+
+        $data = $serializer->serialize($productReturn, 'json', ['groups' => ['product_return:read', 'product_return:read:admin']]);
+
+        return new JsonResponse([
+            'success' => true,
+            'productReturn' => json_decode($data, true),
+        ]);
+    }
+
+    /**
+     * A driver brought the parcel back: before inspection starts, the admin scans or types each
+     * item's serial number (or confirms an item without one). Same body and checks as
+     * collect-at-facility; the return stays collected and the check is recorded.
+     */
+    #[Route('/{uid}/verify-items', name: 'app_product_return_verify_items', methods: ['POST'])]
+    public function verifyCollectedItems(
+        string $uid,
+        Request $request,
+        ProductReturnRepository $productReturnRepository,
+        ProductReturnService $productReturnService,
+        SerializerInterface $serializer,
+    ): JsonResponse {
+        $user = $this->getUser();
+        if (!$user instanceof User) {
+            return new JsonResponse(['error' => 'unauthenticated'], Response::HTTP_UNAUTHORIZED);
+        }
+
+        if (!in_array('ROLE_ADMIN', $user->getRoles(), true)) {
+            return new JsonResponse(['error' => 'forbidden'], Response::HTTP_FORBIDDEN);
+        }
+
+        $return = $productReturnRepository->findOneBy(['uid' => $uid]);
+        if (!$return) {
+            return new JsonResponse(['error' => 'return_not_found'], Response::HTTP_NOT_FOUND);
+        }
+
+        $requestData = json_decode($request->getContent(), true);
+        try {
+            $productReturn = $productReturnService->verifyCollectedItems($return, is_array($requestData) ? ($requestData['items'] ?? null) : null, $user);
+        } catch (InvalidArgumentException $e) {
+            // return_items_check_required / serial_number_mismatch / item_not_received: fix and retry.
+            return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_BAD_REQUEST);
+        } catch (LogicException $e) {
+            // return_not_collected / return_items_already_verified
             return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
 

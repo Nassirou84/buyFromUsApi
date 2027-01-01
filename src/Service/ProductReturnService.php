@@ -85,6 +85,9 @@ final class ProductReturnService
   /** Days after delivery during which a return can be opened, on the storefront or by an admin. */
   public const RETURN_WINDOW_DAYS = 5;
 
+  /** Inspection control (ProductReturnItem.itemControls) saying the item is the one on the order. */
+  public const ITEM_MATCH_CONTROL = 'item_match';
+
   /**
    * Whether an admin can open a return on this order, and what is left to return.
    * The same rules as initiateReturn(): a delivered order, within RETURN_WINDOW_DAYS of delivery,
@@ -296,6 +299,7 @@ final class ProductReturnService
 
   public function updateReturnItemStatus(ProductReturnItem $item, array $inpectionResult, User $inpectedBy): ProductReturnItem
   {
+    $this->assertItemsVerified($item->getProductReturn());
     $condition = $inpectionResult['condition'] ?? null;
     if ($condition !== null) {
       $item->setItemCondition($condition);
@@ -325,6 +329,7 @@ final class ProductReturnService
 
   public function approveReturnItem(ProductReturnItem $item, User $approvedBy): ProductReturnItem
   {
+    $this->assertItemsVerified($item->getProductReturn());
     $item->setDecision(ProductReturnDecisionEnum::APPROVED->value);
     $item->setDecidedBy($approvedBy);
     $item->setDecidedAt(new \DateTime());
@@ -337,6 +342,7 @@ final class ProductReturnService
 
   public function rejectReturnItem(ProductReturnItem $item, User $rejectedBy): ProductReturnItem
   {
+    $this->assertItemsVerified($item->getProductReturn());
     $item->setDecision(ProductReturnDecisionEnum::REJECTED->value);
     $item->setDecidedBy($rejectedBy);
     $item->setDecidedAt(new \DateTime());
@@ -398,6 +404,7 @@ final class ProductReturnService
     if (!$productReturnWorkflow->can($return, 'complete_return')) {
       throw new \LogicException('cannot_complete_return');
     }
+    $this->assertItemsVerified($return);
 
     $order = $return->getReturnOrder();
     $breakdown = $this->getRefundBreakdown($return);
@@ -491,6 +498,107 @@ final class ProductReturnService
       throw new \LogicException('return_cannot_be_marked_collected');
     }
 
+    $this->assertItemsMatch($return, $items);
+
+    $this->entityManagerInterface->wrapInTransaction(function () use ($return, $productReturnWorkflow, $collectedBy): void {
+      $this->entityManagerInterface->refresh($return, LockMode::PESSIMISTIC_WRITE);
+      if (!$productReturnWorkflow->can($return, 'collect_return')) {
+        throw new \LogicException('return_cannot_be_marked_collected');
+      }
+      $productReturnWorkflow->apply($return, 'collect_return');
+      $now = new \DateTime();
+      $return->markCollectedAtFacility($collectedBy, $now);
+      $return->markItemsVerified($collectedBy, $now);
+      $this->tickItemMatch($return);
+      foreach ($return->getAssignDeliveries()->toArray() as $assignment) {
+        if (AssignDelivery::TYPE_RETURN_COLLECTION === $assignment->getType()
+          && true !== $assignment->isCompleted()
+          && true !== $assignment->isReturnDenied()) {
+          $return->removeAssignDelivery($assignment);
+          $this->entityManagerInterface->remove($assignment);
+        }
+      }
+      $this->entityManagerInterface->persist($return);
+    });
+
+    return $return;
+  }
+
+  /**
+   * A driver brought the parcel back: before inspection starts, the admin checks every item with
+   * the same rule as a facility collection (serial number scanned or typed, or item without one
+   * confirmed). The return stays `collected`; only the check is recorded.
+   *
+   * @param mixed $items list of {id: int, serialNumber?: string, received?: bool}
+   *
+   * @throws \InvalidArgumentException return_items_check_required, serial_number_mismatch, item_not_received
+   * @throws \LogicException           return_not_collected, return_items_already_verified
+   */
+  public function verifyCollectedItems(ProductReturn $return, mixed $items, User $verifiedBy): ProductReturn
+  {
+    $this->assertCanVerifyItems($return);
+    $this->assertItemsMatch($return, $items);
+
+    $this->entityManagerInterface->wrapInTransaction(function () use ($return, $verifiedBy): void {
+      $this->entityManagerInterface->refresh($return, LockMode::PESSIMISTIC_WRITE);
+      $this->assertCanVerifyItems($return);
+      $return->markItemsVerified($verifiedBy, new \DateTime());
+      $this->tickItemMatch($return);
+      $this->entityManagerInterface->persist($return);
+    });
+
+    return $return;
+  }
+
+  /**
+   * The serial numbers were just checked against the order, so the inspection's "item match"
+   * control is ticked on every item that has one. Items without a serial number are left alone.
+   */
+  private function tickItemMatch(ProductReturn $return): void
+  {
+    foreach ($return->getReturnItems() as $returnItem) {
+      if ('' === trim((string) $returnItem->getOrderItem()?->getProductSerialNumber())) {
+        continue;
+      }
+      $controls = $returnItem->getItemControls() ?? [];
+      if (!in_array(self::ITEM_MATCH_CONTROL, $controls, true)) {
+        $controls[] = self::ITEM_MATCH_CONTROL;
+        $returnItem->setItemControls(array_values($controls));
+        $this->entityManagerInterface->persist($returnItem);
+      }
+    }
+  }
+
+  private function assertCanVerifyItems(ProductReturn $return): void
+  {
+    if ($return->getStatus() !== ProductReturnStatusEnum::COLLECTED->value) {
+      throw new \LogicException('return_not_collected');
+    }
+    if ($return->isItemsVerified()) {
+      throw new \LogicException('return_items_already_verified');
+    }
+  }
+
+  /**
+   * Inspection (grading, decisions, completion) only starts once the returned items were checked.
+   *
+   * @throws \LogicException return_items_not_verified
+   */
+  private function assertItemsVerified(?ProductReturn $return): void
+  {
+    if (null === $return || !$return->isItemsVerified()) {
+      throw new \LogicException('return_items_not_verified');
+    }
+  }
+
+  /**
+   * Every returned item must be accounted for: an item whose order line has a serial number needs
+   * that exact number (case and surrounding spaces ignored), any other item needs `received: true`.
+   *
+   * @throws \InvalidArgumentException return_items_check_required, serial_number_mismatch, item_not_received
+   */
+  private function assertItemsMatch(ProductReturn $return, mixed $items): void
+  {
     $byId = [];
     foreach (is_array($items) ? $items : [] as $item) {
       $id = is_array($item) ? ($item['id'] ?? null) : null;
@@ -519,26 +627,6 @@ final class ProductReturnService
         throw new \InvalidArgumentException('item_not_received');
       }
     }
-
-    $this->entityManagerInterface->wrapInTransaction(function () use ($return, $productReturnWorkflow, $collectedBy): void {
-      $this->entityManagerInterface->refresh($return, LockMode::PESSIMISTIC_WRITE);
-      if (!$productReturnWorkflow->can($return, 'collect_return')) {
-        throw new \LogicException('return_cannot_be_marked_collected');
-      }
-      $productReturnWorkflow->apply($return, 'collect_return');
-      $return->markCollectedAtFacility($collectedBy, new \DateTime());
-      foreach ($return->getAssignDeliveries()->toArray() as $assignment) {
-        if (AssignDelivery::TYPE_RETURN_COLLECTION === $assignment->getType()
-          && true !== $assignment->isCompleted()
-          && true !== $assignment->isReturnDenied()) {
-          $return->removeAssignDelivery($assignment);
-          $this->entityManagerInterface->remove($assignment);
-        }
-      }
-      $this->entityManagerInterface->persist($return);
-    });
-
-    return $return;
   }
 
   /**

@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Entity\AssignDelivery;
+use App\Entity\ProductReturnItem;
 use App\Entity\User;
 use App\Repository\AssignDeliveryRepository;
 use App\Service\DriverItinaryService;
+use App\Service\FacilityDropOffService;
 use App\Service\GoogleRoutesApiService;
 use App\Service\OrderService;
+use DateTime;
 use InvalidArgumentException;
 use LogicException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -158,6 +161,64 @@ final class DriverActionsController extends AbstractController
             'isReturnDenied' => (bool) $assignDelivery->isReturnDenied(),
             'isDeniedCollection' => (bool) $assignDelivery->getProductReturn()?->isDeniedCollection(),
         ]);
+    }
+
+    #[Route('/facility-drop-off', name: 'app_driver_actions_facility_drop_off', methods: ['GET'])]
+    public function facilityDropOff(FacilityDropOffService $facilityDropOffService): JsonResponse
+    {
+        $user = $this->requireDriver();
+
+        return $this->json([
+            'facilityAddress' => $facilityDropOffService->getFacilityAddress(),
+            'items' => array_map($this->serializeDropOffItem(...), $facilityDropOffService->getItems($user, new DateTime())),
+        ]);
+    }
+
+    #[Route('/facility-drop-off/{id}', name: 'app_driver_actions_facility_drop_off_item', methods: ['POST'], requirements: ['id' => '\d+'])]
+    public function dropOffItem(int $id, Request $request, FacilityDropOffService $facilityDropOffService): JsonResponse
+    {
+        $user = $this->requireDriver();
+
+        $item = $facilityDropOffService->findDriverItem($user, $id);
+        if (null === $item) {
+            return $this->json(['error' => 'return_item_not_found'], 404);
+        }
+
+        try {
+            $item = $facilityDropOffService->dropOff($item, $request->files->get('photo'), new DateTime());
+        } catch (InvalidArgumentException $e) {
+            // No photo, or not an image the driver can retake.
+            return $this->json(['error' => $e->getMessage()], 400);
+        } catch (LogicException $e) {
+            return $this->json(['error' => $e->getMessage()], 409);
+        }
+
+        return $this->json([
+            'id' => $item->getId(),
+            'dropOffPhoto' => $item->getDropOffPhoto(),
+            'droppedOffAt' => $item->getDroppedOffAt()?->format(DATE_ATOM),
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function serializeDropOffItem(ProductReturnItem $item): array
+    {
+        $orderItem = $item->getOrderItem();
+        $product = $orderItem?->getProduct();
+
+        return [
+            'id' => $item->getId(),
+            'quantity' => $item->getQuantity(),
+            'returnUid' => $item->getProductReturn()?->getUid(),
+            'customerName' => $item->getProductReturn()?->getReturnOrder()?->getFullName(),
+            'orderItem' => null === $orderItem ? null : [
+                'product' => null === $product ? null : ['title' => $product->getTitle(), 'coverImage' => $product->getCoverImage()],
+                'productSerialNumber' => $orderItem->getProductSerialNumber(),
+                'size' => $orderItem->getSize(),
+            ],
+            'dropOffPhoto' => $item->getDropOffPhoto(),
+            'droppedOffAt' => $item->getDroppedOffAt()?->format(DATE_ATOM),
+        ];
     }
 
     /**

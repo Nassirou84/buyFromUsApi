@@ -18,12 +18,14 @@ final class UploadBannerImageController extends AbstractController
     private const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
     /**
-     * Stores a banner, collection or deal image in the bucket and returns its public URL. The URL is then
-     * saved on the banner (/api/banners), the collection (/api/admin/collections) or the deal (/api/admin/deals).
+     * Stores a banner, collection, deal or automobile image in the bucket and returns its public URL. The URL is
+     * then saved on the banner (/api/banners), the collection (/api/admin/collections), the deal
+     * (/api/admin/deals) or the vehicle (/api/admin/automobiles).
      */
     #[Route('api/admin/banner/upload-image', name: 'app_admin_banner_upload_image', methods: ['POST'])]
     #[Route('api/admin/collection/upload-image', name: 'app_admin_collection_upload_image', methods: ['POST'])]
     #[Route('api/admin/deal/upload-image', name: 'app_admin_deal_upload_image', methods: ['POST'])]
+    #[Route('api/admin/automobile/upload-image', name: 'app_admin_automobile_upload_image', methods: ['POST'])]
     #[IsGranted('ROLE_ADMIN')]
     public function __invoke(Request $request, GcsUploaderService $gcsUploaderService): JsonResponse
     {
