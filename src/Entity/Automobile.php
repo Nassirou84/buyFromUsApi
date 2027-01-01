@@ -55,6 +55,11 @@ class Automobile
     #[Groups(['product:read:details'])]
     private ?string $bodyStyle = null;
 
+    /** Optional picture of the vehicle (public bucket URL). */
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    #[Groups(['product:read:details'])]
+    private ?string $imageUrl = null;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -152,6 +157,18 @@ class Automobile
     public function setBodyStyle(?string $bodyStyle): static
     {
         $this->bodyStyle = $bodyStyle;
+
+        return $this;
+    }
+
+    public function getImageUrl(): ?string
+    {
+        return $this->imageUrl;
+    }
+
+    public function setImageUrl(?string $imageUrl): static
+    {
+        $this->imageUrl = $imageUrl;
 
         return $this;
     }

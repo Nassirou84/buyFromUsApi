@@ -212,4 +212,46 @@ final class DriverAssignDeliveriesTest extends WebTestCase
         self::assertSame('Returned Widget', $item['orderItem']['product']['title']);
         self::assertSame('https://cdn.test/photo.jpg', $item['orderItem']['product']['coverImage']);
     }
+
+    public function testTodayListsTheOrderedItemsOfADeliveryWithoutTheirPrices(): void
+    {
+        $driver = $this->driver();
+        $order = $this->order('O-' . uniqid());
+        $product = $this->productWithCoverImage('Blue Kettle', 'P-' . uniqid(), 'https://cdn.test/kettle.jpg');
+        $orderItem = (new OrderItem())->setCurrentOrder($order)->setProduct($product)->setQuantity(3)->setUnitPrice(1000.0)
+            ->setProductSerialNumber('SN-777');
+        $order->addProduct($orderItem);
+        $this->em()->persist($orderItem);
+        $this->driverRun($driver, 'today', completed: false)->setAssignOrder($order);
+        $this->em()->flush();
+
+        [$status, $data] = $this->request('/api/driver/assign-deliveries/today', $driver);
+
+        self::assertSame(200, $status);
+        $item = $data[0]['assignOrder']['products'][0];
+        self::assertSame(3, $item['quantity']);
+        self::assertSame('SN-777', $item['productSerialNumber']);
+        self::assertSame('Blue Kettle', $item['product']['title']);
+        self::assertSame('https://cdn.test/kettle.jpg', $item['product']['coverImage']);
+        self::assertArrayNotHasKey('unitPrice', $item);
+    }
+
+    public function testCompletedTellsTheDriverWhichReturnPickupsWereRefusedAndWhy(): void
+    {
+        $driver = $this->driver();
+        $refused = $this->returnCollectionRun($driver, '-1 day')->setIsStarted(true)->setIsCompleted(true)
+            ->setCompletedAt(new DateTime('-1 day'))->setIsReturnDenied(true)->setDeniedReason('Different product handed over.');
+        $collected = $this->returnCollectionRun($driver, '-2 days')->setIsStarted(true)->setIsCompleted(true)
+            ->setCompletedAt(new DateTime('-2 days'));
+        $this->em()->flush();
+
+        [$status, $data] = $this->request('/api/driver/assign-deliveries/completed', $driver);
+
+        self::assertSame(200, $status);
+        $byId = array_column($data, null, 'id');
+        self::assertTrue($byId[$refused->getId()]['isReturnDenied']);
+        self::assertFalse($byId[$collected->getId()]['isReturnDenied']);
+        self::assertSame('Different product handed over.', $byId[$refused->getId()]['deniedReason']);
+        self::assertNull($byId[$collected->getId()]['deniedReason'] ?? null);
+    }
 }

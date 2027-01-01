@@ -9,6 +9,7 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Post;
 use App\Enumeration\ProductReturnStatusEnum;
+use App\Filter\ProductReturnDropOffFilter;
 use App\Filter\ProductReturnKeywordFilter;
 use App\Repository\ProductReturnRepository;
 use DateTime;
@@ -29,7 +30,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         new GetCollection(
             security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['product_return:read', 'product_return:read:admin']],
-            filters: ['return_request.search_filter', ProductReturnKeywordFilter::class],
+            filters: ['return_request.search_filter', ProductReturnKeywordFilter::class, ProductReturnDropOffFilter::class],
             // Most recent returns first; id breaks ties between returns opened at the same second.
             order: ['createdAt' => 'DESC', 'id' => 'DESC'],
         ),
@@ -126,6 +127,18 @@ class ProductReturn
     /** The admin who collected the return at the facility. */
     #[ORM\ManyToOne]
     private ?User $collectedAtFacilityBy = null;
+
+    /**
+     * When an admin checked the items a driver brought back (serial numbers scanned or typed, or
+     * items without one confirmed). Inspection can only start once the items were checked; a
+     * return collected at the facility was checked there.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?DateTime $itemsVerifiedAt = null;
+
+    /** The admin who checked the items. */
+    #[ORM\ManyToOne]
+    private ?User $itemsVerifiedBy = null;
 
     /**
      * @var Collection<int, Refund>
@@ -361,6 +374,39 @@ class ProductReturn
         ];
     }
 
+    public function markItemsVerified(User $verifiedBy, DateTime $verifiedAt): static
+    {
+        $this->itemsVerifiedBy = $verifiedBy;
+        $this->itemsVerifiedAt = $verifiedAt;
+
+        return $this;
+    }
+
+    /** The returned items were checked against the order, so inspection can start. */
+    public function isItemsVerified(): bool
+    {
+        return null !== $this->itemsVerifiedAt || null !== $this->collectedAtFacilityAt;
+    }
+
+    /**
+     * Who checked the returned items and when; null until they were checked. Returns collected
+     * at the facility before this check existed fall back to the facility collection.
+     *
+     * @return array{verifiedAt: DateTime, verifiedByName: string}|null
+     */
+    #[Groups(['product_return:read:admin'])]
+    public function getItemsVerification(): ?array
+    {
+        if (null !== $this->itemsVerifiedAt) {
+            return ['verifiedAt' => $this->itemsVerifiedAt, 'verifiedByName' => $this->itemsVerifiedBy?->getFullName() ?? ''];
+        }
+        if (null !== $this->collectedAtFacilityAt) {
+            return ['verifiedAt' => $this->collectedAtFacilityAt, 'verifiedByName' => $this->collectedAtFacilityBy?->getFullName() ?? ''];
+        }
+
+        return null;
+    }
+
     public function getCompletedBy(): ?User
     {
         return $this->completedBy;
@@ -450,11 +496,50 @@ class ProductReturn
     /** A pickup assigned to a driver that isn't done yet (refused pickups are done). */
     public function hasPendingPickup(): bool
     {
-        return $this->assignDeliveries->exists(
-            static fn (int $key, AssignDelivery $assignment): bool => AssignDelivery::TYPE_RETURN_COLLECTION === $assignment->getType()
-                && true !== $assignment->isCompleted()
-                && true !== $assignment->isReturnDenied()
-        );
+        return null !== $this->findActivePickup();
+    }
+
+    /** The pickup assigned to a driver that isn't done yet (refused pickups are done), most recently created first. */
+    private function findActivePickup(): ?AssignDelivery
+    {
+        $active = null;
+        foreach ($this->assignDeliveries as $assignment) {
+            if (AssignDelivery::TYPE_RETURN_COLLECTION !== $assignment->getType()
+                || true === $assignment->isCompleted()
+                || true === $assignment->isReturnDenied()) {
+                continue;
+            }
+            if (null === $active || $assignment->getCreatedAt() > $active->getCreatedAt()) {
+                $active = $assignment;
+            }
+        }
+
+        return $active;
+    }
+
+    /**
+     * The driver currently on their way to collect this return, with the pickup window and the
+     * PIN the customer reads out to them to confirm the hand-off. Null once collected (or if a
+     * pickup was refused and none has been reassigned yet).
+     *
+     * @return array{driverName: string, driverPhone: ?string, isStarted: bool, scheduledFor: ?DateTime, estimatedArrivalTime: ?DateTime, deliveryPin: ?string}|null
+     */
+    #[Groups(['product_return:read', 'order:read:details'])]
+    public function getActiveCollection(): ?array
+    {
+        $assignment = $this->findActivePickup();
+        if (null === $assignment) {
+            return null;
+        }
+
+        return [
+            'driverName' => $assignment->getDriver()?->getFullName() ?? '',
+            'driverPhone' => $assignment->getDriver()?->getPhone(),
+            'isStarted' => (bool) $assignment->isStarted(),
+            'scheduledFor' => $assignment->getScheduledFor(),
+            'estimatedArrivalTime' => $assignment->getEstimatedArrivalTime(),
+            'deliveryPin' => $assignment->getDeliveryPin(),
+        ];
     }
 
     /**

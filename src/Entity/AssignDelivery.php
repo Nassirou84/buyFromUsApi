@@ -435,6 +435,14 @@ class AssignDelivery
         };
     }
 
+    /** Whether the driver refused this return pickup, false rather than null when it never was. */
+    #[Groups(['assignDelivery:read', 'assignDelivery:driver'])]
+    #[SerializedName('isReturnDenied')]
+    public function hasBeenReturnDenied(): bool
+    {
+        return true === $this->isReturnDenied;
+    }
+
     public function isReturnDenied(): ?bool
     {
         return $this->isReturnDenied;
@@ -447,6 +455,7 @@ class AssignDelivery
         return $this;
     }
 
+    #[Groups(['assignDelivery:read', 'assignDelivery:driver'])]
     public function getDeniedReason(): ?string
     {
         return $this->deniedReason;

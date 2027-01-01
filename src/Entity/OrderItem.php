@@ -46,7 +46,7 @@ class OrderItem
     private ?Product $product = null;
 
     #[ORM\Column]
-    #[Groups(['order:read', 'product_return:read'])]
+    #[Groups(['order:read', 'product_return:read', 'assignDelivery:driver'])]
     private ?int $quantity = null;
 
     #[ORM\Column]

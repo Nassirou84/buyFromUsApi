@@ -80,6 +80,16 @@ class ProductReturnItem
     #[Groups(['product_return:read', 'order:read:details'])]
     private ?\DateTime $decidedAt = null;
 
+    /** Public URL of the photo the driver took when dropping the item off at the facility. */
+    #[ORM\Column(length: 255, nullable: true)]
+    #[Groups(['product_return:read', 'assignDelivery:driver'])]
+    private ?string $dropOffPhoto = null;
+
+    /** When the driver dropped the collected item off at the facility. */
+    #[ORM\Column(nullable: true)]
+    #[Groups(['product_return:read', 'assignDelivery:driver'])]
+    private ?\DateTime $droppedOffAt = null;
+
     /**
      * @var Collection<int, AssignDelivery>
      */
@@ -94,6 +104,30 @@ class ProductReturnItem
     public function getId(): ?int
     {
         return $this->id;
+    }
+
+    public function getDropOffPhoto(): ?string
+    {
+        return $this->dropOffPhoto;
+    }
+
+    public function getDroppedOffAt(): ?\DateTime
+    {
+        return $this->droppedOffAt;
+    }
+
+    public function isDroppedOff(): bool
+    {
+        return null !== $this->droppedOffAt;
+    }
+
+    /** The driver brought the collected item back to the facility, with a photo as proof. */
+    public function markDroppedOff(string $photoUrl, \DateTime $droppedOffAt): static
+    {
+        $this->dropOffPhoto = $photoUrl;
+        $this->droppedOffAt = $droppedOffAt;
+
+        return $this;
     }
 
     public function getProductReturn(): ?ProductReturn

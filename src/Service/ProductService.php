@@ -37,11 +37,11 @@ class ProductService
      * The higher the full price, the closer the markup is to 1%.
      */
     private const LATEST_PRICE_MARKUP_TIERS = [
-        50 => [5.0, 10.0],
-        250 => [3.0, 6.0],
-        750 => [2.0, 3.0],
+        50 => [20.0, 30.0],
+        250 => [15.0, 22.0],
+        750 => [10.0, 15.0],
     ];
-    private const LATEST_PRICE_MARKUP_HIGH_PRICE = [1.0, 1.5];
+    private const LATEST_PRICE_MARKUP_HIGH_PRICE = [10.0, 12.0];
 
     public function __construct(
         private EntityManagerInterface $entityManagerInterface,
@@ -93,8 +93,8 @@ class ProductService
     }
 
     /**
-     * Sets the latest price to a random 1% to 10% increase over the full price:
-     * 5-10% for low prices, getting closer to 1% as the full price grows.
+     * Sets the latest price to a random 10% to 30% increase over the full price:
+     * 20-30% for low prices, getting closer to 10% as the full price grows.
      */
     public function updateLatestPrice(Product $product): Product
     {

@@ -209,9 +209,9 @@ final class ProductEditTest extends WebTestCase
         self::assertSame($payload['features'], $product->getFeatures());
         self::assertSame('old-title-abc123', $product->getSlug(), 'The slug must stay stable.');
 
-        // Full price changed 60 -> 145, so the latest price is recomputed (3-6% tier for 50-250).
-        self::assertGreaterThanOrEqual(149.35, $product->getLatestPrice());
-        self::assertLessThanOrEqual(153.70, $product->getLatestPrice());
+        // Full price changed 60 -> 145, so the latest price is recomputed (15-22% tier for 50-250).
+        self::assertGreaterThanOrEqual(166.75, $product->getLatestPrice());
+        self::assertLessThanOrEqual(176.90, $product->getLatestPrice());
 
         // Photos: only the kept one remains and the removed one is deleted from the bucket.
         self::assertSame([self::KEPT_PHOTO], $this->photoUrls($product));
